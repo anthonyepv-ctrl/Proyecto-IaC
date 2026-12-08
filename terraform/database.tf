@@ -63,6 +63,133 @@ resource "aws_db_instance" "this" {
   enabled_cloudwatch_logs_exports     = ["postgresql", "upgrade"]
 }
 
+resource "aws_secretsmanager_secret" "db" {
+  #checkov:skip=CKV_AWS_149:Sin KMS CMK en dev; cifrado administrado por Secrets Manager
+  #checkov:skip=CKV2_AWS_57:Credencial generada por Terraform sin rotacion en dev
+  count       = var.enable_rds_proxy ? 1 : 0
+  name_prefix = "${local.name}-db-"
+}
+
+resource "aws_secretsmanager_secret_version" "db" {
+  count     = var.enable_rds_proxy ? 1 : 0
+  secret_id = aws_secretsmanager_secret.db[0].id
+  secret_string = jsonencode({
+    username = var.db_username
+    password = random_password.db.result
+  })
+}
+
+data "aws_iam_policy_document" "rds_proxy_assume" {
+  statement {
+    actions = ["sts:AssumeRole"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["rds.amazonaws.com"]
+    }
+  }
+}
+
+data "aws_iam_policy_document" "rds_proxy_secret" {
+  count = var.enable_rds_proxy ? 1 : 0
+
+  statement {
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [aws_secretsmanager_secret.db[0].arn]
+  }
+}
+
+resource "aws_iam_role" "rds_proxy" {
+  count              = var.enable_rds_proxy ? 1 : 0
+  name_prefix        = "${local.name}-rds-proxy-"
+  assume_role_policy = data.aws_iam_policy_document.rds_proxy_assume.json
+}
+
+resource "aws_iam_role_policy" "rds_proxy" {
+  count  = var.enable_rds_proxy ? 1 : 0
+  role   = aws_iam_role.rds_proxy[0].id
+  policy = data.aws_iam_policy_document.rds_proxy_secret[0].json
+}
+
+resource "aws_security_group" "rds_proxy" {
+  count       = var.enable_rds_proxy ? 1 : 0
+  name        = "${local.name}-rds-proxy-sg"
+  description = "Security group para RDS Proxy entre Lambda y RDS"
+  vpc_id      = aws_vpc.this.id
+}
+
+resource "aws_vpc_security_group_ingress_rule" "proxy_from_lambda" {
+  count                        = var.enable_rds_proxy ? 1 : 0
+  security_group_id            = aws_security_group.rds_proxy[0].id
+  referenced_security_group_id = aws_security_group.lambda.id
+  from_port                    = 5432
+  to_port                      = 5432
+  ip_protocol                  = "tcp"
+  description                  = "Entrada desde funciones Lambda en puerto 5432"
+}
+
+resource "aws_vpc_security_group_egress_rule" "lambda_to_proxy" {
+  count                        = var.enable_rds_proxy ? 1 : 0
+  security_group_id            = aws_security_group.lambda.id
+  referenced_security_group_id = aws_security_group.rds_proxy[0].id
+  from_port                    = 5432
+  to_port                      = 5432
+  ip_protocol                  = "tcp"
+  description                  = "Salida hacia RDS Proxy en puerto 5432"
+}
+
+resource "aws_vpc_security_group_egress_rule" "proxy_to_rds" {
+  count                        = var.enable_rds_proxy ? 1 : 0
+  security_group_id            = aws_security_group.rds_proxy[0].id
+  referenced_security_group_id = aws_security_group.rds.id
+  from_port                    = 5432
+  to_port                      = 5432
+  ip_protocol                  = "tcp"
+  description                  = "Salida hacia RDS PostgreSQL en puerto 5432"
+}
+
+resource "aws_vpc_security_group_ingress_rule" "rds_from_proxy" {
+  count                        = var.enable_rds_proxy ? 1 : 0
+  security_group_id            = aws_security_group.rds.id
+  referenced_security_group_id = aws_security_group.rds_proxy[0].id
+  from_port                    = 5432
+  to_port                      = 5432
+  ip_protocol                  = "tcp"
+  description                  = "Entrada desde RDS Proxy en puerto 5432"
+}
+
+resource "aws_db_proxy" "this" {
+  count                  = var.enable_rds_proxy ? 1 : 0
+  name                   = "${local.name}-proxy"
+  engine_family          = "POSTGRESQL"
+  require_tls            = true
+  role_arn               = aws_iam_role.rds_proxy[0].arn
+  vpc_subnet_ids         = [aws_subnet.db_a.id, aws_subnet.db_b.id]
+  vpc_security_group_ids = [aws_security_group.rds_proxy[0].id]
+
+  auth {
+    auth_scheme = "SECRETS"
+    iam_auth    = "DISABLED"
+    secret_arn  = aws_secretsmanager_secret.db[0].arn
+  }
+}
+
+resource "aws_db_proxy_default_target_group" "this" {
+  count         = var.enable_rds_proxy ? 1 : 0
+  db_proxy_name = aws_db_proxy.this[0].name
+
+  connection_pool_config {
+    max_connections_percent = 90
+  }
+}
+
+resource "aws_db_proxy_target" "this" {
+  count                  = var.enable_rds_proxy ? 1 : 0
+  db_proxy_name          = aws_db_proxy.this[0].name
+  target_group_name      = aws_db_proxy_default_target_group.this[0].name
+  db_instance_identifier = aws_db_instance.this.identifier
+}
+
 output "rds_address" {
   description = "Host del RDS (sin puerto), para DB_HOST de las Lambdas"
   value       = aws_db_instance.this.address
