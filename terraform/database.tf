@@ -199,3 +199,8 @@ output "rds_endpoint" {
   description = "Endpoint del RDS con puerto"
   value       = aws_db_instance.this.endpoint
 }
+
+output "rds_proxy_endpoint" {
+  description = "Endpoint del RDS Proxy (null si enable_rds_proxy es false)"
+  value       = var.enable_rds_proxy ? aws_db_proxy.this[0].endpoint : null
+}
