@@ -62,10 +62,13 @@ jobs:
           fi
 
       - name: OPA / Conftest (politicas Rego)
-        uses: instrumenta/conftest-action@v0.1.3
-        with:
-          files: terraform/
-          policy: policies/
+        run: |
+          CONFTEST_VERSION="0.55.0"
+          curl -sSfL "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz" -o conftest.tar.gz
+          tar xzf conftest.tar.gz
+          sudo mv conftest /usr/local/bin/conftest
+          rm -f conftest.tar.gz
+          conftest test --parser hcl2 --policy policies/ terraform/*.tf
 
       - name: Infracost (si hay INFRACOST_API_KEY)
         if: env.INFRACOST_API_KEY != ''
