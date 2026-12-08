@@ -1,64 +1,93 @@
-
 param(
     [Parameter(Mandatory = $true)]
     [string]$BaseUrl,
 
-    [int]$SedeId = 1
+    [Parameter(Mandatory = $true)]
+    [string]$ClientId,
+
+    [Parameter(Mandatory = $true)]
+    [string]$Usuario,
+
+    [Parameter(Mandatory = $true)]
+    [string]$Clave,
+
+    [string]$Region = "us-east-2",
+    [int]$SedeId = 1,
+    [int]$EspacioNumero = 1,
+    [int]$Total = 50
 )
 
 $ErrorActionPreference = "Stop"
 $BaseUrl = $BaseUrl.TrimEnd("/")
 
-# Usar un horario futuro para las reservas de prueba.
-$inicio = [DateTime]::UtcNow.AddDays(4)
-$fin = $inicio.AddHours(1)
+function Obtener-Token {
+    $cuerpo = @{
+        AuthFlow       = "USER_PASSWORD_AUTH"
+        ClientId       = $ClientId
+        AuthParameters = @{ USERNAME = $Usuario; PASSWORD = $Clave }
+    } | ConvertTo-Json -Compress
 
-$inicioTexto = $inicio.ToString("yyyy-MM-ddTHH:mm:ssZ")
-$finTexto = $fin.ToString("yyyy-MM-ddTHH:mm:ssZ")
+    $respuesta = Invoke-RestMethod `
+        -Uri "https://cognito-idp.$Region.amazonaws.com/" `
+        -Method Post `
+        -ContentType "application/x-amz-json-1.1" `
+        -Headers @{ "X-Amz-Target" = "AWSCognitoIdentityProviderService.InitiateAuth" } `
+        -Body $cuerpo
 
-# Consultar la disponibilidad inicial.
-$consulta = "$BaseUrl/api/disponibilidad?sede_id=$SedeId&inicio=$([uri]::EscapeDataString($inicioTexto))&fin=$([uri]::EscapeDataString($finTexto))"
+    return $respuesta.AuthenticationResult.IdToken
+}
 
 try {
-    $inicial = Invoke-RestMethod -Uri $consulta -Method Get
-    $disponiblesIniciales = [int]$inicial.disponibles
+    $token = Obtener-Token
+
+    if (-not $token) {
+        throw "Cognito no devolvio un IdToken."
+    }
 }
 catch {
-    Write-Host "No se pudo consultar la disponibilidad: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "[ERROR] Login en Cognito: $($_.Exception.Message)" -ForegroundColor Red
     exit 1
 }
 
-Write-Host "Disponibles al inicio: $disponiblesIniciales"
-Write-Host "Enviando 50 solicitudes simultáneas..."
+$inicio = [DateTime]::UtcNow.AddDays(4)
+$fin = $inicio.AddHours(1)
+$inicioTexto = $inicio.ToString("yyyy-MM-ddTHH:mm:ssZ")
+$finTexto = $fin.ToString("yyyy-MM-ddTHH:mm:ssZ")
 
-# Enviar las solicitudes en trabajos separados.
-$trabajos = for ($i = 1; $i -le 50; $i++) {
+Write-Host "Enviando $Total solicitudes simultaneas al espacio $EspacioNumero de la sede $SedeId..."
+
+$trabajos = for ($i = 1; $i -le $Total; $i++) {
     Start-Job -ArgumentList @(
         $BaseUrl,
+        $token,
         $SedeId,
+        $EspacioNumero,
+        $Usuario,
         $inicioTexto,
-        $finTexto,
-        $i
+        $finTexto
     ) -ScriptBlock {
-        param($url, $sede, $inicio, $fin, $numero)
+        param($url, $token, $sede, $espacio, $email, $inicio, $fin)
 
         $cuerpo = @{
-            sede_id = $sede
-            placa   = "CONC$numero"
-            inicio  = $inicio
-            fin     = $fin
+            sede_id        = $sede
+            espacio_numero = $espacio
+            email_cliente  = $email
+            inicio         = $inicio
+            fin            = $fin
         } | ConvertTo-Json -Compress
 
         try {
-            $respuesta = Invoke-RestMethod `
+            $respuesta = Invoke-WebRequest `
                 -Uri "$url/api/reservas" `
                 -Method Post `
+                -Headers @{ Authorization = $token } `
                 -ContentType "application/json" `
-                -Body $cuerpo
+                -Body $cuerpo `
+                -UseBasicParsing
 
             [pscustomobject]@{
-                Estado = 201
-                Mensaje = "Aceptada"
+                Estado    = [int]$respuesta.StatusCode
+                ReservaId = ($respuesta.Content | ConvertFrom-Json).reserva_id
             }
         }
         catch {
@@ -72,14 +101,13 @@ $trabajos = for ($i = 1; $i -le 50; $i++) {
             }
 
             [pscustomobject]@{
-                Estado = $codigo
-                Mensaje = $_.Exception.Message
+                Estado    = $codigo
+                ReservaId = $null
             }
         }
     }
 }
 
-# Esperar a que terminen todas las solicitudes.
 Wait-Job -Job $trabajos | Out-Null
 $resultados = @(
     foreach ($trabajo in $trabajos) {
@@ -88,24 +116,50 @@ $resultados = @(
 )
 Remove-Job -Job $trabajos -Force
 
-$aceptadas = @($resultados | Where-Object { $_.Estado -eq 201 }).Count
-$conflictos = @($resultados | Where-Object { $_.Estado -eq 409 }).Count
-$errores = @($resultados | Where-Object { $_.Estado -ne 201 -and $_.Estado -ne 409 }).Count
+$aceptadas = @($resultados | Where-Object { $_.Estado -eq 202 })
+$ids = @($aceptadas | ForEach-Object { $_.ReservaId })
+$cabeceras = @{ Authorization = $token }
+$estados = @{}
+$limite = (Get-Date).AddSeconds(90)
+
+while ($estados.Count -lt $ids.Count -and (Get-Date) -lt $limite) {
+    foreach ($id in $ids) {
+        if ($estados.ContainsKey($id)) {
+            continue
+        }
+
+        $reserva = Invoke-RestMethod `
+            -Uri "$BaseUrl/api/reservas/$id" `
+            -Method Get `
+            -Headers $cabeceras
+
+        if ($reserva.estado -ne "en_cola") {
+            $estados[$id] = $reserva.estado
+        }
+    }
+
+    Start-Sleep -Seconds 2
+}
+
+$pendientes = @($estados.Values | Where-Object { $_ -eq "pendiente_pago" }).Count
+$rechazadas = @($estados.Values | Where-Object { $_ -eq "rechazada" }).Count
+$sinResolver = $ids.Count - $estados.Count
 
 Write-Host "`n=== RESULTADOS ===" -ForegroundColor Cyan
-Write-Host "Solicitudes enviadas: 50"
-Write-Host "Reservas aceptadas: $aceptadas"
-Write-Host "Conflictos de capacidad: $conflictos"
-Write-Host "Otros errores: $errores"
+Write-Host "Solicitudes enviadas: $Total"
+Write-Host "Aceptadas con 202: $($aceptadas.Count)"
+Write-Host "pendiente_pago: $pendientes"
+Write-Host "rechazada: $rechazadas"
+Write-Host "Sin resolver: $sinResolver"
 
-if ($aceptadas -gt $disponiblesIniciales) {
-    Write-Host "FALLO: se aceptaron más reservas que espacios iniciales." -ForegroundColor Red
+if ($aceptadas.Count -ne $Total) {
+    Write-Host "FALLO: no todas las solicitudes devolvieron 202." -ForegroundColor Red
     exit 1
 }
 
-if ($errores -gt 0) {
-    Write-Host "REVISAR: algunas solicitudes fallaron por motivos distintos a la capacidad." -ForegroundColor Yellow
+if ($pendientes -ne 1 -or $rechazadas -ne ($Total - 1)) {
+    Write-Host "FALLO: se esperaba 1 pendiente_pago y $($Total - 1) rechazada." -ForegroundColor Red
     exit 1
 }
 
-Write-Host "OK: las reservas aceptadas no superaron la disponibilidad inicial." -ForegroundColor Green
+Write-Host "OK: 1 pendiente_pago y $($Total - 1) rechazada." -ForegroundColor Green

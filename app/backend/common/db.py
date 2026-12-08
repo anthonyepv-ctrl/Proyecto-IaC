@@ -27,7 +27,8 @@ def get_conn():
 
     # Obtener la ruta del certificado desde la carpeta common.
     ca_path = Path(__file__).parent / "certs" / "global-bundle.pem"
-    ssl_context = ssl.create_default_context(cafile=str(ca_path))
+    ssl_context = ssl.create_default_context()
+    ssl_context.load_verify_locations(cafile=str(ca_path))
 
     # Crear una conexión segura a PostgreSQL.
     _conn = pg8000.dbapi.connect(
@@ -36,7 +37,7 @@ def get_conn():
         database=os.environ["DB_NAME"],
         user=os.environ["DB_USER"],
         password=os.environ["DB_PASSWORD"],
-        timeout=10,
+        timeout=2,
         ssl_context=ssl_context
     )
 
