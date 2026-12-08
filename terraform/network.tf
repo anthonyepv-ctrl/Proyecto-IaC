@@ -8,13 +8,6 @@ resource "aws_vpc" "this" {
   }
 }
 
-resource "aws_flow_log" "example" { 
-  iam_role_arn = "arn" 
-  log_destination = "log" 
-  traffic_type = "ALL"
-  vpc_id = aws_vpc.this.id 
-}
-
 resource "aws_subnet" "app_a" {
   vpc_id            = aws_vpc.this.id
   cidr_block        = var.subnet_cidr_app_a
@@ -99,7 +92,7 @@ resource "aws_route_table_association" "db_b" {
 
 resource "aws_default_security_group" "default" {
   vpc_id = aws_vpc.this.id
-  
+
   ingress = []
   egress  = []
   tags = {
