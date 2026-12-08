@@ -49,17 +49,39 @@ jobs:
               py_compile.compile(str(p), doraise=True)
           EOF
 
-      - name: Checkov (archivos modificados en PR - bloqueante)
+      - name: Checkov (grafo completo, bloqueante en archivos del PR)
         run: |
           pip install --quiet checkov
           CHANGED_TF=$(git diff --name-only origin/${{ github.base_ref }}...HEAD -- 'terraform/*.tf' || true)
-          if [ -n "$CHANGED_TF" ]; then
-            echo "Escaneando con Checkov:"
-            echo "$CHANGED_TF"
-            checkov --framework terraform $(echo "$CHANGED_TF" | sed 's/^/-f /') --compact
-          else
+          if [ -z "$CHANGED_TF" ]; then
             echo "Sin cambios en terraform/*.tf en este PR."
+            exit 0
           fi
+          echo "Archivos del PR a validar:"
+          echo "$CHANGED_TF"
+          checkov -d terraform --framework terraform --soft-fail -o json --output-file-path .
+          python - "$CHANGED_TF" <<'EOF'
+          import json, sys
+          changed = {line.replace("terraform/", "/", 1).strip() for line in sys.argv[1].splitlines() if line.strip()}
+          with open("results_json.json", encoding="utf-8") as f:
+              data = json.load(f)
+          reports = data if isinstance(data, list) else [data]
+          passed = skipped = 0
+          failures = []
+          for rep in reports:
+              res = rep.get("results", {})
+              passed += sum(1 for c in res.get("passed_checks", []) if c.get("file_path") in changed)
+              skipped += sum(1 for c in res.get("skipped_checks", []) if c.get("file_path") in changed)
+              for chk in res.get("failed_checks", []):
+                  if chk.get("file_path") in changed:
+                      failures.append(chk)
+          print(f"\nCheckov (archivos del PR) -> Passed: {passed}, Skipped: {skipped}, Failed: {len(failures)}")
+          if failures:
+              for chk in failures:
+                  print(f" - FAIL {chk.get('check_id')} | {chk.get('resource')} | {chk.get('file_path')}: {chk.get('check_name')}")
+              sys.exit(1)
+          EOF
+          rm -f results_json.json
 
       - name: OPA / Conftest (politicas Rego)
         run: |
