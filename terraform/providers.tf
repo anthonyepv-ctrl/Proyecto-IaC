@@ -1,30 +1,15 @@
-terraform {
-  required_version = ">= 1.10.0"
+provider "aws" {
+  region  = var.aws_region
+  profile = var.aws_profile
 
-  backend "s3" {
-    key          = "lab09/dev/terraform.tfstate"
-    use_lockfile = true
-    encrypt      = true
-  }
-
-  required_providers {
-    aws = {
-      source  = "hashicorp/aws"
-      version = "6.67.0"
-    }
-    random = {
-      source  = "hashicorp/random"
-      version = "~> 3.6"
-    }
-    archive = {
-      source  = "hashicorp/archive"
-      version = "~> 2.4"
-    }
+  default_tags {
+    tags = local.common_tags
   }
 }
 
 provider "aws" {
-  region  = var.aws_region
+  alias   = "us_east_1"
+  region  = "us-east-1"
   profile = var.aws_profile
 
   default_tags {

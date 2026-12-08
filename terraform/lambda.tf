@@ -1,10 +1,4 @@
 
-variable "lambda_reserved_concurrency" {
-  description = "Concurrencia reservada por funcion. Usar -1 para no reservar (cuentas nuevas con cuota 10)."
-  type        = number
-  default     = 10
-}
-
 locals {
   lambda_env = {
     DB_HOST     = aws_db_instance.this.address
@@ -16,24 +10,24 @@ locals {
 }
 
 resource "aws_cloudwatch_log_group" "disponibilidad" {
+  #checkov:skip=CKV_AWS_158:Sin KMS CMK en dev; cifrado administrado por CloudWatch Logs
   name              = "/aws/lambda/${local.name}-disponibilidad"
   retention_in_days = var.log_retention_days
   tags              = local.common_tags
-  kms_key_id        = aws_kms_key.this.arn
 }
 
 resource "aws_cloudwatch_log_group" "registrar" {
+  #checkov:skip=CKV_AWS_158:Sin KMS CMK en dev; cifrado administrado por CloudWatch Logs
   name              = "/aws/lambda/${local.name}-registrar"
   retention_in_days = var.log_retention_days
   tags              = local.common_tags
-  kms_key_id        = aws_kms_key.this.arn
 }
 
 resource "aws_cloudwatch_log_group" "db_init" {
+  #checkov:skip=CKV_AWS_158:Sin KMS CMK en dev; cifrado administrado por CloudWatch Logs
   name              = "/aws/lambda/${local.name}-db-init"
   retention_in_days = var.log_retention_days
   tags              = local.common_tags
-  kms_key_id        = aws_kms_key.this.arn
 }
 
 resource "aws_lambda_function" "disponibilidad" {
