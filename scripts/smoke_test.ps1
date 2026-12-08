@@ -1,87 +1,139 @@
 param(
     [Parameter(Mandatory = $true)]
-    [string]$BaseUrl
+    [string]$BaseUrl,
+
+    [Parameter(Mandatory = $true)]
+    [string]$ClientId,
+
+    [Parameter(Mandatory = $true)]
+    [string]$Usuario,
+
+    [Parameter(Mandatory = $true)]
+    [string]$Clave,
+
+    [Parameter(Mandatory = $true)]
+    [string]$WebhookSecret,
+
+    [string]$Region = "us-east-2",
+    [int]$SedeId = 1,
+    [int]$EspacioNumero = 1
 )
 
 $ErrorActionPreference = "Stop"
 $BaseUrl = $BaseUrl.TrimEnd("/")
 
-$inicio = [DateTime]::UtcNow.AddDays(2)
-$fin = $inicio.AddHours(1)
-
-$inicioTexto = $inicio.ToString("yyyy-MM-ddTHH:mm:ssZ")
-$finTexto = $fin.ToString("yyyy-MM-ddTHH:mm:ssZ")
-
-Write-Host "`n=== PRUEBAS DEL BACKEND ===" -ForegroundColor Cyan
-
-# 1. Consultar las sedes
-try {
-    $sedesRespuesta = Invoke-RestMethod `
-        -Uri "$BaseUrl/api/sedes" `
-        -Method Get
-
-    if (-not $sedesRespuesta.sedes -or $sedesRespuesta.sedes.Count -eq 0) {
-        throw "La respuesta no contiene sedes."
-    }
-
-    Write-Host "[OK] GET /api/sedes" -ForegroundColor Green
-    $sedeId = $sedesRespuesta.sedes[0].id
-}
-catch {
-    Write-Host "[ERROR] GET /api/sedes : $($_.Exception.Message)" -ForegroundColor Red
-    exit 1
-}
-
-# 2. Consultar disponibilidad
-try {
-    $consulta = "$BaseUrl/api/disponibilidad?sede_id=$sedeId&inicio=$([uri]::EscapeDataString($inicioTexto))&fin=$([uri]::EscapeDataString($finTexto))"
-
-    $disponibilidad = Invoke-RestMethod -Uri $consulta -Method Get
-
-    if ($null -eq $disponibilidad.disponibles -or $disponibilidad.disponibles -lt 0) {
-        throw "La respuesta de disponibilidad no es válida."
-    }
-
-    Write-Host "[OK] GET /api/disponibilidad" -ForegroundColor Green
-    Write-Host "Espacios disponibles: $($disponibilidad.disponibles)"
-}
-catch {
-    Write-Host "[ERROR] GET /api/disponibilidad : $($_.Exception.Message)" -ForegroundColor Red
-    exit 1
-}
-
-# 3. Registrar una reserva de prueba
-if ($disponibilidad.disponibles -le 0) {
-    Write-Host "[ERROR] No hay espacios disponibles para probar el registro." -ForegroundColor Red
-    exit 1
-}
-
-try {
-    $placa = "TST" + (Get-Date -Format "MMddHHmmss")
-
+function Obtener-Token {
     $cuerpo = @{
-        sede_id = $sedeId
-        placa   = $placa
-        inicio  = $inicioTexto
-        fin     = $finTexto
-    } | ConvertTo-Json
+        AuthFlow       = "USER_PASSWORD_AUTH"
+        ClientId       = $ClientId
+        AuthParameters = @{ USERNAME = $Usuario; PASSWORD = $Clave }
+    } | ConvertTo-Json -Compress
 
-    $reserva = Invoke-RestMethod `
-        -Uri "$BaseUrl/api/reservas" `
+    $respuesta = Invoke-RestMethod `
+        -Uri "https://cognito-idp.$Region.amazonaws.com/" `
         -Method Post `
-        -ContentType "application/json" `
+        -ContentType "application/x-amz-json-1.1" `
+        -Headers @{ "X-Amz-Target" = "AWSCognitoIdentityProviderService.InitiateAuth" } `
         -Body $cuerpo
 
-    if (-not $reserva.id) {
-        throw "La respuesta no contiene el ID de la reserva."
+    return $respuesta.AuthenticationResult.IdToken
+}
+
+function Esperar-Estado {
+    param(
+        [string]$ReservaId,
+        [string]$Esperado,
+        [hashtable]$Cabeceras
+    )
+
+    for ($i = 0; $i -lt 30; $i++) {
+        $reserva = Invoke-RestMethod `
+            -Uri "$BaseUrl/api/reservas/$ReservaId" `
+            -Method Get `
+            -Headers $Cabeceras
+
+        if ($reserva.estado -eq $Esperado) {
+            return $reserva
+        }
+
+        Start-Sleep -Seconds 2
     }
 
-    Write-Host "[OK] POST /api/reservas" -ForegroundColor Green
-    Write-Host "Reserva de prueba creada con ID: $($reserva.id)"
+    throw "La reserva no llego al estado $Esperado."
+}
+
+Write-Host "`n=== SMOKE TEST ===" -ForegroundColor Cyan
+
+try {
+    $token = Obtener-Token
+
+    if (-not $token) {
+        throw "Cognito no devolvio un IdToken."
+    }
+
+    Write-Host "[OK] Login en Cognito" -ForegroundColor Green
+    $cabeceras = @{ Authorization = $token }
+
+    $inicio = [DateTime]::UtcNow.AddDays(2)
+    $fin = $inicio.AddHours(1)
+
+    $cuerpo = @{
+        sede_id        = $SedeId
+        espacio_numero = $EspacioNumero
+        email_cliente  = $Usuario
+        inicio         = $inicio.ToString("yyyy-MM-ddTHH:mm:ssZ")
+        fin            = $fin.ToString("yyyy-MM-ddTHH:mm:ssZ")
+    } | ConvertTo-Json
+
+    $respuesta = Invoke-WebRequest `
+        -Uri "$BaseUrl/api/reservas" `
+        -Method Post `
+        -Headers $cabeceras `
+        -ContentType "application/json" `
+        -Body $cuerpo `
+        -UseBasicParsing
+
+    if ($respuesta.StatusCode -ne 202) {
+        throw "Se esperaba 202 y llego $($respuesta.StatusCode)."
+    }
+
+    $reservaId = ($respuesta.Content | ConvertFrom-Json).reserva_id
+
+    if (-not $reservaId) {
+        throw "La respuesta no contiene reserva_id."
+    }
+
+    Write-Host "[OK] POST /api/reservas -> 202 (reserva $reservaId)" -ForegroundColor Green
+
+    Esperar-Estado -ReservaId $reservaId -Esperado "pendiente_pago" -Cabeceras $cabeceras | Out-Null
+    Write-Host "[OK] Reserva en pendiente_pago" -ForegroundColor Green
+
+    $pago = @{
+        reserva_id      = $reservaId
+        monto           = 20
+        referencia_pago = "SMOKE-$reservaId"
+    } | ConvertTo-Json
+
+    $webhook = Invoke-WebRequest `
+        -Uri "$BaseUrl/api/pagos/webhook" `
+        -Method Post `
+        -Headers @{ "X-Webhook-Secret" = $WebhookSecret } `
+        -ContentType "application/json" `
+        -Body $pago `
+        -UseBasicParsing
+
+    if ($webhook.StatusCode -ne 202) {
+        throw "El webhook devolvio $($webhook.StatusCode) y se esperaba 202."
+    }
+
+    Write-Host "[OK] POST /api/pagos/webhook -> 202" -ForegroundColor Green
+
+    Esperar-Estado -ReservaId $reservaId -Esperado "confirmada" -Cabeceras $cabeceras | Out-Null
+    Write-Host "[OK] Reserva confirmada" -ForegroundColor Green
 }
 catch {
-    Write-Host "[ERROR] POST /api/reservas : $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "[ERROR] $($_.Exception.Message)" -ForegroundColor Red
     exit 1
 }
 
-Write-Host "`nPruebas completadas correctamente." -ForegroundColor Green
+Write-Host "`nSmoke test completado correctamente." -ForegroundColor Green
