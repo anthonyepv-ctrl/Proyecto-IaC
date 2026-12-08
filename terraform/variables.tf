@@ -124,3 +124,52 @@ variable "api_throttle_burst_limit" {
   type        = number
   default     = 200
 }
+
+variable "lambda_reserved_concurrency" {
+  description = "Concurrencia reservada por funcion (-1 para no reservar en cuentas nuevas)"
+  type        = number
+  default     = -1
+}
+
+variable "db_multi_az" {
+  description = "Habilitar despliegue Multi-AZ en RDS PostgreSQL"
+  type        = bool
+  default     = false
+}
+
+variable "enable_rds_proxy" {
+  description = "Habilitar Amazon RDS Proxy y Secrets Manager para agrupar conexiones"
+  type        = bool
+  default     = false
+}
+
+variable "geo_restriction_locations" {
+  description = "Paises permitidos en CloudFront geo_restriction"
+  type        = list(string)
+  default     = ["PE", "US"]
+}
+
+variable "ses_sender_email" {
+  description = "Correo remitente verificado en Amazon SES"
+  type        = string
+  default     = "notificaciones@tucochera.pe"
+}
+
+variable "ses_recipient_email" {
+  description = "Correo destinatario de pruebas verificado en Amazon SES Sandbox"
+  type        = string
+  default     = "pruebas@tucochera.pe"
+}
+
+variable "alert_email" {
+  description = "Correo del equipo de operaciones para alarmas SNS"
+  type        = string
+  default     = "ops@tucochera.pe"
+}
+
+variable "webhook_secret" {
+  description = "Secreto compartido para validar peticiones de la pasarela de pagos"
+  type        = string
+  sensitive   = true
+  default     = "dev-webhook-secret-change-me"
+}

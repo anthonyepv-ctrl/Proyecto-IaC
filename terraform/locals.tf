@@ -16,4 +16,7 @@ locals {
   subnet_name_app_b = "${local.name}-subnet-app-b"
   subnet_name_db_a  = "${local.name}-subnet-db-a"
   subnet_name_db_b  = "${local.name}-subnet-db-b"
+
+  # Bus de eventos para coreografia
+  event_bus_name = "${local.name}-bus"
 }
