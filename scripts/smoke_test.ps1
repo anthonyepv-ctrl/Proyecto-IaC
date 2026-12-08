@@ -22,6 +22,21 @@ param(
 $ErrorActionPreference = "Stop"
 $BaseUrl = $BaseUrl.TrimEnd("/")
 
+$sedes = Invoke-RestMethod -Uri "$BaseUrl/api/sedes" -Method Get
+if (-not $sedes.sedes -or $sedes.sedes.Count -eq 0) {
+    throw "GET /api/sedes no devolvio sedes"
+}
+Write-Host "[OK] GET /api/sedes: $($sedes.sedes.Count) sedes" -ForegroundColor Green
+
+$consultaInicio = [DateTime]::UtcNow.AddDays(2).ToString("yyyy-MM-ddTHH:mm:ssZ")
+$consultaFin = [DateTime]::UtcNow.AddDays(2).AddHours(1).ToString("yyyy-MM-ddTHH:mm:ssZ")
+$consulta = "$BaseUrl/api/disponibilidad?sede_id=$SedeId&inicio=$([uri]::EscapeDataString($consultaInicio))&fin=$([uri]::EscapeDataString($consultaFin))"
+$disponibilidad = Invoke-RestMethod -Uri $consulta -Method Get
+if ($null -eq $disponibilidad.disponibles -or $disponibilidad.disponibles -lt 0) {
+    throw "GET /api/disponibilidad devolvio una respuesta invalida"
+}
+Write-Host "[OK] GET /api/disponibilidad: $($disponibilidad.disponibles) espacios libres" -ForegroundColor Green
+
 function Obtener-Token {
     $cuerpo = @{
         AuthFlow       = "USER_PASSWORD_AUTH"
