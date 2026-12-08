@@ -12,6 +12,8 @@ jobs:
   validate:
     name: Terraform, Checkov, OPA & Infracost
     runs-on: ubuntu-latest
+    env:
+      INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
 
     steps:
       - uses: actions/checkout@v4
@@ -66,12 +68,12 @@ jobs:
           policy: policies/
 
       - name: Infracost (si hay INFRACOST_API_KEY)
-        if: ${{ secrets.INFRACOST_API_KEY != '' }}
+        if: env.INFRACOST_API_KEY != ''
         uses: infracost/actions/setup@v3
         with:
           api-key: ${{ secrets.INFRACOST_API_KEY }}
 
       - name: Infracost breakdown
-        if: ${{ secrets.INFRACOST_API_KEY != '' }}
+        if: env.INFRACOST_API_KEY != ''
         run: |
           infracost breakdown --path=terraform/ --format=table
