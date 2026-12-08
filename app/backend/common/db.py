@@ -36,7 +36,7 @@ def get_conn():
         database=os.environ["DB_NAME"],
         user=os.environ["DB_USER"],
         password=os.environ["DB_PASSWORD"],
-        timeout=10,
+        timeout=2,
         ssl_context=ssl_context
     )
 
