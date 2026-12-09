@@ -2,6 +2,7 @@ import json
 import os
 
 import boto3
+from botocore.exceptions import ClientError
 
 ses = boto3.client("ses")
 
@@ -60,7 +61,7 @@ def procesar(record):
         try:
             enviar(destino, asunto, cuerpo)
             return
-        except ses.exceptions.MessageRejected:
+        except ClientError:
             continue
 
     raise RuntimeError("No se pudo enviar el correo")
