@@ -5,6 +5,10 @@ resource "aws_api_gateway_rest_api" "this" {
   endpoint_configuration {
     types = ["REGIONAL"]
   }
+
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 resource "aws_api_gateway_authorizer" "cognito" {
@@ -269,6 +273,7 @@ resource "aws_api_gateway_stage" "this" {
   #checkov:skip=CKV_AWS_120:Sin cache en API Gateway para evitar lecturas obsoletas de disponibilidad
   #checkov:skip=CKV2_AWS_29:WAFv2 aplicado en el borde sobre CloudFront delante de /api/*
   #checkov:skip=CKV2_AWS_51:Autenticacion mutua TLS delegada a Cognito JWT y X-Webhook-Secret en dev
+  #checkov:skip=CKV2_AWS_4:Execution logging omitido en dev para no alterar el singleton global aws_api_gateway_account; access logs activos
   deployment_id        = aws_api_gateway_deployment.this.id
   rest_api_id          = aws_api_gateway_rest_api.this.id
   stage_name           = var.environment
@@ -290,7 +295,6 @@ resource "aws_api_gateway_stage" "this" {
 resource "aws_api_gateway_method_settings" "this" {
   #checkov:skip=CKV_AWS_225:Cache deshabilitado intencionalmente para disponibilidad en tiempo real
   #checkov:skip=CKV_AWS_308:Sin cache en API Gateway; no aplica cifrado de cache
-  #checkov:skip=CKV2_AWS_4:Execution logging omitido en dev para evitar configuracion global de aws_api_gateway_account; access logs habilitados en el stage
   rest_api_id = aws_api_gateway_rest_api.this.id
   stage_name  = aws_api_gateway_stage.this.stage_name
   method_path = "*/*"
