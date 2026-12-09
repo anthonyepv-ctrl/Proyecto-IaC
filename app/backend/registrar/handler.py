@@ -1,142 +1,145 @@
-
 import json
+import os
 from datetime import datetime
 
+import boto3
+import pg8000.dbapi
+
 from common.db import get_conn
-from common.http import response
+
+events = boto3.client("events")
 
 
-def lambda_handler(event, context):
-    conn = None
-    cursor = None
+def sqlstate(err):
+    if err.args and isinstance(err.args[0], dict):
+        return err.args[0].get("C")
+    return None
+
+
+def publicar_pendiente(datos):
+    resultado = events.put_events(Entries=[{
+        "Source": "tucochera.reservas",
+        "DetailType": "ReservaPendiente",
+        "Detail": json.dumps(datos, default=str),
+        "EventBusName": os.environ["EVENT_BUS_NAME"]
+    }])
+
+    if resultado.get("FailedEntryCount", 0) > 0:
+        raise RuntimeError("No se pudo publicar ReservaPendiente")
+
+
+def procesar_registro(record):
+    try:
+        body = json.loads(record["body"])
+    except (KeyError, json.JSONDecodeError, TypeError):
+        return
+
+    reserva_id = body.get("reserva_id")
+    sede_id = body.get("sede_id")
+    espacio_numero = body.get("espacio_numero")
+    email_cliente = (body.get("email_cliente") or "").strip()
+    inicio = body.get("inicio")
+    fin = body.get("fin")
+
+    if not all([reserva_id, sede_id, espacio_numero, email_cliente, inicio, fin]):
+        return
 
     try:
-        body = event.get("body") or "{}"
+        sede_id = int(sede_id)
+        espacio_numero = int(espacio_numero)
+        inicio_dt = datetime.fromisoformat(inicio.replace("Z", "+00:00"))
+        fin_dt = datetime.fromisoformat(fin.replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return
 
-        if isinstance(body, str):
-            body = json.loads(body)
+    if fin_dt <= inicio_dt or not (1 <= espacio_numero <= 60):
+        return
 
-        sede_id = body.get("sede_id")
-        placa = body.get("placa")
-        inicio = body.get("inicio")
-        fin = body.get("fin")
+    conn = get_conn()
+    cursor = None
+    insertada = False
 
-        if not sede_id or not placa or not inicio or not fin:
-            return response(400, {
-                "error": "Se requieren sede_id, placa, inicio y fin"
-            })
-
-        placa = placa.strip().upper()
-
-        if not placa:
-            return response(400, {
-                "error": "La placa no puede estar vacía"
-            })
-
-        try:
-            sede_id = int(sede_id)
-            inicio_dt = datetime.fromisoformat(
-                inicio.replace("Z", "+00:00")
-            )
-            fin_dt = datetime.fromisoformat(
-                fin.replace("Z", "+00:00")
-            )
-        except (ValueError, TypeError):
-            return response(400, {
-                "error": "Los datos tienen un formato inválido"
-            })
-
-        if fin_dt <= inicio_dt:
-            return response(400, {
-                "error": "fin debe ser posterior a inicio"
-            })
-
-        conn = get_conn()
+    try:
+        conn.autocommit = False
         cursor = conn.cursor()
 
-        # Iniciar una transacción.
-        conn.autocommit = False
-
-        # Bloquear la fila de la sede para coordinar reservas simultáneas.
         cursor.execute(
-            "SELECT capacidad FROM sedes WHERE id = %s FOR UPDATE",
+            "SELECT id FROM sedes WHERE id = %s FOR UPDATE",
             (sede_id,)
         )
-
-        sede = cursor.fetchone()
-
-        if sede is None:
+        if cursor.fetchone() is None:
             conn.rollback()
-            return response(404, {
-                "error": "La sede no existe"
-            })
+            return
 
-        capacidad = sede[0]
-
-        cursor.execute(
-            """
-            SELECT COUNT(*)
-            FROM reservas
-            WHERE sede_id = %s
-              AND estado = 'activa'
-              AND inicio < %s
-              AND fin > %s
-            """,
-            (sede_id, fin_dt, inicio_dt)
-        )
-
-        ocupados = cursor.fetchone()[0]
-
-        if ocupados >= capacidad:
+        try:
+            cursor.execute(
+                """
+                INSERT INTO reservas (
+                    id, sede_id, espacio_numero, email_cliente, inicio, fin, estado
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, 'pendiente_pago')
+                """,
+                (reserva_id, sede_id, espacio_numero, email_cliente, inicio_dt, fin_dt)
+            )
+            conn.commit()
+            insertada = True
+        except pg8000.dbapi.DatabaseError as err:
+            code = sqlstate(err)
             conn.rollback()
-            return response(409, {
-                "error": "No hay espacios disponibles para ese horario"
-            })
 
-        cursor.execute(
-            """
-            INSERT INTO reservas (sede_id, placa, inicio, fin)
-            VALUES (%s, %s, %s, %s)
-            RETURNING id
-            """,
-            (sede_id, placa, inicio_dt, fin_dt)
-        )
+            if code == "23P01":
+                cursor.execute(
+                    """
+                    INSERT INTO reservas (
+                        id, sede_id, espacio_numero, email_cliente, inicio, fin, estado
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, 'rechazada')
+                    ON CONFLICT (id) DO NOTHING
+                    """,
+                    (reserva_id, sede_id, espacio_numero, email_cliente, inicio_dt, fin_dt)
+                )
+                conn.commit()
+                return
 
-        reserva_id = cursor.fetchone()[0]
-        conn.commit()
+            if code == "23505":
+                return
 
-        return response(201, {
-            "id": reserva_id,
-            "mensaje": "Reserva registrada correctamente"
-        })
-
-    except json.JSONDecodeError:
-        if conn is not None:
-            conn.rollback()
-        return response(400, {
-            "error": "El body no contiene un JSON válido"
-        })
-
+            raise
     except Exception:
-        if conn is not None:
-            try:
-                conn.rollback()
-            except Exception:
-                pass
-
-        return response(500, {
-            "error": "Error interno del servidor"
-        })
-
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        raise
     finally:
         if cursor is not None:
             try:
                 cursor.close()
             except Exception:
                 pass
+        try:
+            conn.autocommit = True
+        except Exception:
+            pass
 
-        if conn is not None:
-            try:
-                conn.autocommit = True
-            except Exception:
-                pass
+    if insertada:
+        publicar_pendiente({
+            "reserva_id": reserva_id,
+            "sede_id": sede_id,
+            "espacio_numero": espacio_numero,
+            "email_cliente": email_cliente,
+            "inicio": inicio,
+            "fin": fin
+        })
+
+
+def lambda_handler(event, context):
+    fallidos = []
+
+    for record in event.get("Records", []):
+        try:
+            procesar_registro(record)
+        except Exception:
+            fallidos.append({"itemIdentifier": record["messageId"]})
+
+    return {"batchItemFailures": fallidos}
