@@ -19,8 +19,8 @@ resource "aws_s3_bucket" "frontend" {
   #checkov:skip=CKV_AWS_18:Sin bucket de logs de acceso en dev por costo
   #checkov:skip=CKV_AWS_145:Cifrado administrado AES256 (SSE-S3) sin KMS CMK en dev
   #checkov:skip=CKV2_AWS_62:Sin notificaciones de eventos; el bucket solo sirve archivos estaticos
-  bucket = "${local.name}-frontend-${random_id.bucket_suffix.hex}"
-
+  bucket        = "${local.name}-frontend-${random_id.bucket_suffix.hex}"
+  force_destroy = var.environment != "prod"
   tags = {
     Name = "${local.name}-frontend"
   }
@@ -200,20 +200,40 @@ resource "aws_wafv2_web_acl" "frontend" {
         aggregate_key_type = "IP"
 
         scope_down_statement {
-          byte_match_statement {
-            search_string         = "/api/reservas"
-            positional_constraint = "STARTS_WITH"
+          and_statement {
+            statement {
+              byte_match_statement {
+                search_string         = "/api/reservas"
+                positional_constraint = "EXACTLY"
 
-            field_to_match {
-              uri_path {}
+                field_to_match {
+                  uri_path {}
+                }
+
+                text_transformation {
+                  priority = 0
+                  type     = "NONE"
+                }
+              }
             }
 
-            text_transformation {
-              priority = 0
-              type     = "NONE"
+            statement {
+              byte_match_statement {
+                search_string         = "POST"
+                positional_constraint = "EXACTLY"
+
+                field_to_match {
+                  method {}
+                }
+
+                text_transformation {
+                  priority = 0
+                  type     = "NONE"
+                }
+              }
             }
           }
-        }
+        }        
       }
     }
 
