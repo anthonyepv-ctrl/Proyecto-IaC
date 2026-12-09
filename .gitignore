@@ -28,3 +28,7 @@ build/
 __pycache__/
 *.py[cod]
 *.xml
+
+# Documentos de coordinacion y borradores
+PLAN_MAESTRO_*.md
+*.bak
