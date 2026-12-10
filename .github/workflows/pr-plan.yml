@@ -49,18 +49,10 @@ jobs:
               py_compile.compile(str(p), doraise=True)
           EOF
 
-      - name: Checkov (archivos modificados en PR - bloqueante)
+      - name: Checkov (escaneo completo - bloqueante)
         run: |
           pip install --quiet checkov
-          CHANGED_TF=$(git diff --name-only origin/${{ github.base_ref }}...HEAD -- 'terraform/*.tf' || true)
-          if [ -n "$CHANGED_TF" ]; then
-            echo "Escaneando con Checkov:"
-            echo "$CHANGED_TF"
-            # Se excluye CKV2_AWS_5 en escaneo por archivo porque lambda/rds se adjuntan en lambda.tf y database.tf
-            checkov --framework terraform $(echo "$CHANGED_TF" | sed 's/^/-f /') --compact --skip-check CKV2_AWS_5
-          else
-            echo "Sin cambios en terraform/*.tf en este PR."
-          fi
+          checkov -d terraform --framework terraform --compact
 
       - name: OPA / Conftest (politicas Rego)
         run: |

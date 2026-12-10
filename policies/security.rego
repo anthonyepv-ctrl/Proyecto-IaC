@@ -31,3 +31,13 @@ deny[msg] {
   rule.cidr_ipv4 == "0.0.0.0/0"
   msg := sprintf("Security Group ingress '%s' no puede abrir 0.0.0.0/0 (RNF-13)", [name])
 }
+
+# RNF-29: Todos los recursos deben heredar tags obligatorios de gobierno y mantenibilidad
+deny[msg] {
+  tags := input.locals[_].common_tags
+  required := {"Project", "Environment", "ManagedBy"}
+  some tag
+  required[tag]
+  not tags[tag]
+  msg := sprintf("local.common_tags debe incluir el tag obligatorio '%s' (RNF-29)", [tag])
+}

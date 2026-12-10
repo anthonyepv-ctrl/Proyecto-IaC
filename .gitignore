@@ -28,3 +28,6 @@ build/
 __pycache__/
 *.py[cod]
 *.xml
+
+# Archivos temporales
+*.bak

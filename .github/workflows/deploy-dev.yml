@@ -3,6 +3,22 @@ name: Deploy dev
 on:
   push:
     branches: [development]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Accion de Terraform a ejecutaar"
+        type: choice
+        required: true
+        default: plan
+        options:
+          - plan
+          - apply
+          - destroy
+      enable_stress_mode:
+        description: "Activar Multi-AZ y RDS Proxy para pruebas de estres"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -17,8 +33,13 @@ jobs:
     runs-on: ubuntu-latest
     environment: dev
     env:
+      TF_VAR_ses_sender_email: ${{ secrets.SES_SENDER_EMAIL }}
+      TF_VAR_ses_recipient_email: ${{ secrets.SES_RECIPIENT_EMAIL }}
+      TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
+      TF_VAR_webhook_secret: ${{ secrets.WEBHOOK_SECRET }}
       TF_VAR_aws_profile: ""
       TF_VAR_aws_region: ${{ vars.AWS_REGION || secrets.AWS_REGION || 'us-east-2' }}
+      STRESS_VARS: ${{ inputs.enable_stress_mode && '-var=db_multi_az=true -var=enable_rds_proxy=true' || '' }}
 
     steps:
       - uses: actions/checkout@v6
@@ -51,4 +72,13 @@ jobs:
         run: terraform -chdir=terraform validate
 
       - name: Terraform plan
-        run: terraform -chdir=terraform plan -input=false
+        if: github.event_name == 'push' || inputs.action == 'plan'
+        run: terraform -chdir=terraform plan -input=false ${{ env.STRESS_VARS }}
+
+      - name: Terraform apply
+        if: github.event_name == 'workflow_dispatch' && inputs.action == 'apply'
+        run: terraform -chdir=terraform apply -input=false -auto-approve ${{ env.STRESS_VARS }}
+
+      - name: Terraform destroy
+        if: github.event_name == 'workflow_dispatch' && inputs.action == 'destroy'
+        run: terraform -chdir=terraform destroy -input=false -auto-approve ${{ env.STRESS_VARS }}
