@@ -13,6 +13,7 @@ locals {
 }
 
 resource "aws_cloudwatch_log_group" "disponibilidad" {
+  #checkov:skip=CKV_AWS_338:Retencion de 30 dias en dev por costo
   #checkov:skip=CKV_AWS_158:Sin KMS CMK en dev; cifrado administrado por CloudWatch Logs
   name              = "/aws/lambda/${local.name}-disponibilidad"
   retention_in_days = var.log_retention_days
@@ -20,6 +21,7 @@ resource "aws_cloudwatch_log_group" "disponibilidad" {
 }
 
 resource "aws_cloudwatch_log_group" "registrar" {
+  #checkov:skip=CKV_AWS_338:Retencion de 30 dias en dev por costo
   #checkov:skip=CKV_AWS_158:Sin KMS CMK en dev; cifrado administrado por CloudWatch Logs
   name              = "/aws/lambda/${local.name}-registrar"
   retention_in_days = var.log_retention_days
@@ -27,6 +29,7 @@ resource "aws_cloudwatch_log_group" "registrar" {
 }
 
 resource "aws_cloudwatch_log_group" "confirmar" {
+  #checkov:skip=CKV_AWS_338:Retencion de 30 dias en dev por costo
   #checkov:skip=CKV_AWS_158:Sin KMS CMK en dev; cifrado administrado por CloudWatch Logs
   name              = "/aws/lambda/${local.name}-confirmar"
   retention_in_days = var.log_retention_days
@@ -34,6 +37,7 @@ resource "aws_cloudwatch_log_group" "confirmar" {
 }
 
 resource "aws_cloudwatch_log_group" "expirar" {
+  #checkov:skip=CKV_AWS_338:Retencion de 30 dias en dev por costo
   #checkov:skip=CKV_AWS_158:Sin KMS CMK en dev; cifrado administrado por CloudWatch Logs
   name              = "/aws/lambda/${local.name}-expirar"
   retention_in_days = var.log_retention_days
@@ -41,6 +45,7 @@ resource "aws_cloudwatch_log_group" "expirar" {
 }
 
 resource "aws_cloudwatch_log_group" "db_init" {
+  #checkov:skip=CKV_AWS_338:Retencion de 30 dias en dev por costo
   #checkov:skip=CKV_AWS_158:Sin KMS CMK en dev; cifrado administrado por CloudWatch Logs
   name              = "/aws/lambda/${local.name}-db-init"
   retention_in_days = var.log_retention_days
@@ -48,6 +53,7 @@ resource "aws_cloudwatch_log_group" "db_init" {
 }
 
 resource "aws_cloudwatch_log_group" "pagos" {
+  #checkov:skip=CKV_AWS_338:Retencion de 30 dias en dev por costo
   #checkov:skip=CKV_AWS_158:Sin KMS CMK en dev; cifrado administrado por CloudWatch Logs
   name              = "/aws/lambda/${local.name}-pagos"
   retention_in_days = var.log_retention_days
@@ -55,6 +61,7 @@ resource "aws_cloudwatch_log_group" "pagos" {
 }
 
 resource "aws_cloudwatch_log_group" "notificaciones" {
+  #checkov:skip=CKV_AWS_338:Retencion de 30 dias en dev por costo
   #checkov:skip=CKV_AWS_158:Sin KMS CMK en dev; cifrado administrado por CloudWatch Logs
   name              = "/aws/lambda/${local.name}-notificaciones"
   retention_in_days = var.log_retention_days

@@ -34,6 +34,7 @@ resource "aws_db_parameter_group" "this" {
 }
 
 resource "aws_db_instance" "this" {
+  #checkov:skip=CKV_AWS_157:Multi-AZ controlado por var.db_multi_az (false en dev, true en estres/prod)
   #checkov:skip=CKV_AWS_293:Desactivado en dev para permitir terraform destroy; activo en prod
   #checkov:skip=CKV_AWS_118:Monitoreo mejorado omitido en dev por costo; se usan metricas estandar de CloudWatch
   #checkov:skip=CKV_AWS_353:Performance Insights omitido en dev por costo; se usan metricas estandar de CloudWatch
@@ -112,6 +113,7 @@ resource "aws_iam_role_policy" "rds_proxy" {
 }
 
 resource "aws_security_group" "rds_proxy" {
+  #checkov:skip=CKV2_AWS_5:SG adjunto a aws_db_proxy condicional cuando var.enable_rds_proxy es true
   count       = var.enable_rds_proxy ? 1 : 0
   name        = "${local.name}-rds-proxy-sg"
   description = "Security group para RDS Proxy entre Lambda y RDS"
