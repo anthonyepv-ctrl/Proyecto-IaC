@@ -33,9 +33,13 @@ jobs:
     runs-on: ubuntu-latest
     environment: dev
     env:
+      TF_VAR_ses_sender_email: ${{ secrets.SES_SENDER_EMAIL }}
+      TF_VAR_ses_recipient_email: ${{ secrets.SES_RECIPIENT_EMAIL }}
+      TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
+      TF_VAR_webhook_secret: ${{ secrets.WEBHOOK_SECRET }}
       TF_VAR_aws_profile: ""
       TF_VAR_aws_region: ${{ vars.AWS_REGION || secrets.AWS_REGION || 'us-east-2' }}
-      STRESS_VARS: ${{ inputs.enable_stress_mode && '-var="db_multi_az=true" -var="enable_rds_proxy=true"' || '' }}
+      STRESS_VARS: ${{ inputs.enable_stress_mode && '-var=db_multi_az=true -var=enable_rds_proxy=true' || '' }}
 
     steps:
       - uses: actions/checkout@v6

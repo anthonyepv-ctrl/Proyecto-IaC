@@ -193,7 +193,8 @@ resource "aws_cloudwatch_dashboard" "this" {
 # AWS Backup - Respaldo diario de RDS (03:00 PET / 08:00 UTC, 35 dias - RNF-25)
 resource "aws_backup_vault" "this" {
   #checkov:skip=CKV_AWS_166:Cifrado administrado por AWS Backup en dev
-  name = "${local.name}-backup-vault"
+  name          = "${local.name}-backup-vault"
+  force_destroy = var.environment != "prod"
 }
 
 resource "aws_backup_plan" "rds" {
