@@ -22,8 +22,27 @@
       box-sizing: border-box;
     }
 
-    ul {
-      padding-left: 20px;
+    #mapa {
+      display: grid;
+      grid-template-columns: repeat(10, 1fr);
+      gap: 4px;
+      margin: 8px 0;
+    }
+
+    #mapa button {
+      margin: 0;
+      padding: 6px 0;
+      font-size: 0.75rem;
+    }
+
+    #mapa button.ocupado {
+      background: #cccccc;
+      color: #777777;
+    }
+
+    #mapa button.elegido {
+      background: #0f5d45;
+      color: #ffffff;
     }
   </style>
 </head>
@@ -31,85 +50,65 @@
   <h1>TuCochera</h1>
   <p><a href="admin.html">Panel de recepción</a></p>
 
-  <h2>Consultar disponibilidad</h2>
+  <div id="bloque-login">
+    <h2>Iniciar sesión</h2>
+    <input type="email" id="usuario" placeholder="Correo">
+    <input type="password" id="clave" placeholder="Contraseña">
+    <button id="btn-login">Ingresar</button>
+  </div>
+
+  <div id="bloque-sesion" hidden>
+    <p>Sesión iniciada: <strong id="sesion"></strong></p>
+    <button id="btn-salir">Salir</button>
+  </div>
+
+  <p id="msg-login"></p>
+
+  <h2>Reservar</h2>
   <select id="sede"></select>
   <input type="datetime-local" id="inicio">
   <input type="datetime-local" id="fin">
-  <button id="btn-consultar">Consultar</button>
+  <input type="email" id="email" placeholder="Correo para notificaciones">
+  <button id="btn-consultar">Ver espacios</button>
   <p id="resultado"></p>
+  <div id="mapa"></div>
+  <p id="seleccion"></p>
+  <button id="btn-reservar">Reservar</button>
+  <p id="estado"></p>
 
-  <div id="reserva" hidden>
-    <h2>Reservar</h2>
-    <input type="text" id="placa" placeholder="Placa" maxlength="10">
-    <button id="btn-reservar">Reservar</button>
-    <p id="mensaje"></p>
-  </div>
+  <h2>Pago</h2>
+  <input type="password" id="secreto" placeholder="Secreto del webhook de pagos">
+  <button id="btn-pagar" disabled>Simular pago</button>
+  <p id="msg-pago"></p>
 
-  <h2>Reservas</h2>
-  <ul id="lista-reservas">
-    <li>Aún no hay reservas.</li>
-  </ul>
-
+  <script src="config.js"></script>
   <script>
-    const USE_FAKE_DATA = true;
+    const ESTADOS = {
+      en_cola: "En cola",
+      pendiente_pago: "Pendiente de pago",
+      confirmada: "Confirmada",
+      rechazada: "Rechazada: el espacio ya estaba ocupado",
+      expirada: "Expirada por falta de pago"
+    };
 
-    let sedes = [
-      { id: 1, nombre: "Sede Lima Centro", capacidad: 60 },
-      { id: 2, nombre: "Sede Miraflores", capacidad: 60 },
-      { id: 3, nombre: "Sede San Isidro", capacidad: 60 },
-      { id: 4, nombre: "Sede Arequipa", capacidad: 60 },
-      { id: 5, nombre: "Sede Trujillo", capacidad: 60 },
-      { id: 6, nombre: "Sede Chiclayo", capacidad: 60 },
-      { id: 7, nombre: "Sede Cusco", capacidad: 60 },
-      { id: 8, nombre: "Sede Piura", capacidad: 60 },
-      { id: 9, nombre: "Sede Huancayo", capacidad: 60 },
-      { id: 10, nombre: "Sede Iquitos", capacidad: 60 },
-      { id: 11, nombre: "Sede Tacna", capacidad: 60 },
-      { id: 12, nombre: "Sede Puno", capacidad: 60 }
-    ];
+    const FINALES = ["confirmada", "rechazada", "expirada"];
 
-    let reservas = [];
-    let consulta = null;
-    let siguienteId = 1;
+    let token = null;
+    let espacio = null;
+    let reservaId = null;
+    let temporizador = null;
 
-    const sedeInput = document.getElementById("sede");
+    const sedeSelect = document.getElementById("sede");
     const inicioInput = document.getElementById("inicio");
     const finInput = document.getElementById("fin");
+    const emailInput = document.getElementById("email");
     const resultado = document.getElementById("resultado");
-    const reservaDiv = document.getElementById("reserva");
-    const placaInput = document.getElementById("placa");
-    const mensaje = document.getElementById("mensaje");
-    const listaReservas = document.getElementById("lista-reservas");
-
-    function cargarSedes() {
-      if (USE_FAKE_DATA) {
-        llenarSedes(sedes);
-        return Promise.resolve();
-      }
-
-      return fetch("/api/sedes")
-        .then(function (respuesta) {
-          return respuesta.json();
-        })
-        .then(function (datos) {
-          sedes = datos.sedes || datos;
-          llenarSedes(sedes);
-        })
-        .catch(function () {
-          resultado.textContent = "No se pudieron cargar las sedes.";
-        });
-    }
-
-    function llenarSedes(lista) {
-      sedeInput.innerHTML = "";
-
-      lista.forEach(function (sede) {
-        const opcion = document.createElement("option");
-        opcion.value = sede.id;
-        opcion.textContent = sede.nombre;
-        sedeInput.appendChild(opcion);
-      });
-    }
+    const mapa = document.getElementById("mapa");
+    const seleccion = document.getElementById("seleccion");
+    const estado = document.getElementById("estado");
+    const btnPagar = document.getElementById("btn-pagar");
+    const msgPago = document.getElementById("msg-pago");
+    const msgLogin = document.getElementById("msg-login");
 
     function fechaParaInput(fecha) {
       const pad = function (numero) {
@@ -117,220 +116,282 @@
       };
 
       return (
-        fecha.getFullYear() +
-        "-" +
-        pad(fecha.getMonth() + 1) +
-        "-" +
-        pad(fecha.getDate()) +
-        "T" +
-        pad(fecha.getHours()) +
-        ":" +
-        pad(fecha.getMinutes())
+        fecha.getFullYear() + "-" + pad(fecha.getMonth() + 1) + "-" + pad(fecha.getDate()) +
+        "T" + pad(fecha.getHours()) + ":" + pad(fecha.getMinutes())
       );
     }
 
-    function textoFecha(valor) {
-      return new Date(valor).toLocaleString("es-PE");
+    function rangoSeleccionado() {
+      if (!inicioInput.value || !finInput.value) {
+        return null;
+      }
+
+      const inicio = new Date(inicioInput.value);
+      const fin = new Date(finInput.value);
+
+      if (fin <= inicio) {
+        return null;
+      }
+
+      return { inicio: inicio.toISOString(), fin: fin.toISOString() };
     }
 
-    function hayCruce(inicio1, fin1, inicio2, fin2) {
-      return new Date(inicio1) < new Date(fin2) && new Date(fin1) > new Date(inicio2);
+    function cargarSedes() {
+      return fetch("/api/sedes")
+        .then(function (respuesta) {
+          return respuesta.json();
+        })
+        .then(function (datos) {
+          (datos.sedes || []).forEach(function (sede) {
+            const opcion = document.createElement("option");
+            opcion.value = sede.id;
+            opcion.textContent = sede.nombre;
+            sedeSelect.appendChild(opcion);
+          });
+        })
+        .catch(function () {
+          resultado.textContent = "No se pudieron cargar las sedes.";
+        });
     }
 
-    function disponiblesFalso(sedeId, inicio, fin) {
-      const sede = sedes.find(function (item) {
-        return item.id === Number(sedeId);
-      });
+    function dibujarMapa(ocupados) {
+      mapa.innerHTML = "";
 
-      const ocupadas = reservas.filter(function (reserva) {
-        return reserva.sedeId === Number(sedeId) && hayCruce(reserva.inicio, reserva.fin, inicio, fin);
-      });
+      for (let numero = 1; numero <= 60; numero++) {
+        const boton = document.createElement("button");
+        boton.textContent = numero;
 
-      return sede.capacidad - ocupadas.length;
+        if (ocupados.indexOf(numero) !== -1) {
+          boton.className = "ocupado";
+          boton.disabled = true;
+        } else if (numero === espacio) {
+          boton.className = "elegido";
+        }
+
+        boton.addEventListener("click", function () {
+          espacio = numero;
+          seleccion.textContent = "Espacio elegido: " + numero;
+          dibujarMapa(ocupados);
+        });
+
+        mapa.appendChild(boton);
+      }
     }
 
-    function consultarDisponibilidad(sedeId, inicio, fin) {
-      if (USE_FAKE_DATA) {
-        return Promise.resolve(disponiblesFalso(sedeId, inicio, fin));
+    function consultarEspacios() {
+      const rango = rangoSeleccionado();
+
+      if (!sedeSelect.value || !rango) {
+        resultado.textContent = "Elige la sede y un horario válido.";
+        return Promise.resolve();
       }
 
       const parametros = new URLSearchParams({
-        sede_id: sedeId,
-        inicio: new Date(inicio).toISOString(),
-        fin: new Date(fin).toISOString()
+        sede_id: sedeSelect.value,
+        inicio: rango.inicio,
+        fin: rango.fin
       });
 
       return fetch("/api/disponibilidad?" + parametros.toString())
         .then(function (respuesta) {
           if (!respuesta.ok) {
-            throw new Error("No se pudo consultar.");
+            throw new Error("No se pudo consultar la disponibilidad.");
           }
           return respuesta.json();
         })
         .then(function (datos) {
-          return datos.disponibles;
-        });
-    }
-
-    function registrarReserva(datos) {
-      if (USE_FAKE_DATA) {
-        return Promise.resolve({ id: siguienteId++ });
-      }
-
-      return fetch("/api/reservas", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sede_id: datos.sedeId,
-          placa: datos.placa,
-          inicio: new Date(datos.inicio).toISOString(),
-          fin: new Date(datos.fin).toISOString()
-        })
-      }).then(function (respuesta) {
-        return respuesta.json().then(function (cuerpo) {
-          if (!respuesta.ok) {
-            throw new Error(cuerpo.error || "No se pudo reservar.");
+          if (datos.ocupados.indexOf(espacio) !== -1) {
+            espacio = null;
+            seleccion.textContent = "";
           }
-          return cuerpo;
-        });
-      });
-    }
 
-    function mostrarReservas() {
-      if (reservas.length === 0) {
-        listaReservas.innerHTML = "<li>Aún no hay reservas.</li>";
-        return;
-      }
-
-      listaReservas.innerHTML = reservas
-        .map(function (reserva) {
-          const sede = sedes.find(function (item) {
-            return item.id === reserva.sedeId;
-          });
-
-          return (
-            "<li>" +
-            (sede ? sede.nombre : reserva.sedeId) +
-            " - " +
-            reserva.placa +
-            " - " +
-            textoFecha(reserva.inicio) +
-            " a " +
-            textoFecha(reserva.fin) +
-            "</li>"
-          );
-        })
-        .join("");
-    }
-
-    function actualizarResultado() {
-      if (!consulta) {
-        return Promise.resolve();
-      }
-
-      return consultarDisponibilidad(consulta.sedeId, consulta.inicio, consulta.fin)
-        .then(function (libres) {
-          const sede = sedes.find(function (item) {
-            return item.id === consulta.sedeId;
-          });
-
-          resultado.textContent =
-            "Quedan " + libres + " de " + sede.capacidad + " espacios en " + sede.nombre + ".";
-
-          reservaDiv.hidden = libres <= 0;
+          resultado.textContent = "Espacios libres: " + datos.disponibles + " de 60.";
+          dibujarMapa(datos.ocupados);
         })
         .catch(function (error) {
           resultado.textContent = error.message;
         });
     }
 
-    document.getElementById("btn-consultar").addEventListener("click", function () {
-      const sedeId = Number(sedeInput.value);
-      const inicio = inicioInput.value;
-      const fin = finInput.value;
+    function iniciarSesion() {
+      const usuario = document.getElementById("usuario").value.trim();
+      const clave = document.getElementById("clave").value;
 
-      if (!sedeId || !inicio || !fin) {
-        resultado.textContent = "Completa la sede, el inicio y el fin.";
+      if (!usuario || !clave) {
+        msgLogin.textContent = "Ingresa tu correo y contraseña.";
         return;
       }
 
-      if (new Date(fin) <= new Date(inicio)) {
-        resultado.textContent = "La fecha de fin debe ser mayor que la de inicio.";
-        return;
-      }
-
-      consulta = {
-        sedeId: sedeId,
-        inicio: inicio,
-        fin: fin
-      };
-
-      actualizarResultado();
-    });
-
-    document.getElementById("btn-reservar").addEventListener("click", function () {
-      if (!consulta) {
-        mensaje.textContent = "Primero consulta la disponibilidad.";
-        return;
-      }
-
-      const placa = placaInput.value.trim().toUpperCase();
-
-      if (!placa) {
-        mensaje.textContent = "Ingresa la placa.";
-        return;
-      }
-
-      consultarDisponibilidad(consulta.sedeId, consulta.inicio, consulta.fin)
-        .then(function (libres) {
-          if (libres <= 0) {
-            mensaje.textContent = "Ya no hay espacios.";
-            return null;
-          }
-
-          return registrarReserva({
-            sedeId: consulta.sedeId,
-            inicio: consulta.inicio,
-            fin: consulta.fin,
-            placa: placa
-          });
+      fetch("https://cognito-idp." + CONFIG.region + ".amazonaws.com/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-amz-json-1.1",
+          "X-Amz-Target": "AWSCognitoIdentityProviderService.InitiateAuth"
+        },
+        body: JSON.stringify({
+          AuthFlow: "USER_PASSWORD_AUTH",
+          ClientId: CONFIG.clientId,
+          AuthParameters: { USERNAME: usuario, PASSWORD: clave }
         })
+      })
         .then(function (respuesta) {
-          if (!respuesta) {
-            return;
+          return respuesta.json();
+        })
+        .then(function (datos) {
+          if (!datos.AuthenticationResult) {
+            throw new Error("No se pudo iniciar sesión. Revisa tus datos.");
           }
 
-          reservas.push({
-            id: respuesta.id,
-            sedeId: consulta.sedeId,
-            inicio: consulta.inicio,
-            fin: consulta.fin,
-            placa: placa
-          });
-
-          placaInput.value = "";
-          mostrarReservas();
-          mensaje.textContent = "Reserva registrada.";
-          return actualizarResultado();
+          token = datos.AuthenticationResult.IdToken;
+          document.getElementById("sesion").textContent = usuario;
+          emailInput.value = emailInput.value || usuario;
+          document.getElementById("bloque-login").hidden = true;
+          document.getElementById("bloque-sesion").hidden = false;
+          msgLogin.textContent = "";
         })
         .catch(function (error) {
-          mensaje.textContent = error.message;
+          msgLogin.textContent = error.message;
         });
-    });
-
-    function inicializarFechas() {
-      const ahora = new Date();
-      const unaHora = new Date(ahora.getTime() + 60 * 60 * 1000);
-      const dosHoras = new Date(ahora.getTime() + 2 * 60 * 60 * 1000);
-
-      inicioInput.value = fechaParaInput(unaHora);
-      finInput.value = fechaParaInput(dosHoras);
     }
 
-    cargarSedes().then(function () {
-      inicializarFechas();
-      mostrarReservas();
-    });
+    function cerrarSesion() {
+      token = null;
+      detenerSondeo();
+      document.getElementById("bloque-login").hidden = false;
+      document.getElementById("bloque-sesion").hidden = true;
+      document.getElementById("clave").value = "";
+    }
+
+    function detenerSondeo() {
+      clearInterval(temporizador);
+      temporizador = null;
+    }
+
+    function consultarEstado() {
+      fetch("/api/reservas/" + encodeURIComponent(reservaId), {
+        headers: { Authorization: token }
+      })
+        .then(function (respuesta) {
+          if (respuesta.status === 401 || respuesta.status === 403) {
+            detenerSondeo();
+            throw new Error("Tu sesión venció. Inicia sesión de nuevo.");
+          }
+          if (!respuesta.ok) {
+            throw new Error("No se pudo consultar la reserva.");
+          }
+          return respuesta.json();
+        })
+        .then(function (datos) {
+          estado.textContent = "Estado: " + (ESTADOS[datos.estado] || datos.estado);
+          btnPagar.disabled = datos.estado !== "pendiente_pago";
+
+          if (FINALES.indexOf(datos.estado) !== -1) {
+            detenerSondeo();
+            msgPago.textContent = "";
+            consultarEspacios();
+          }
+        })
+        .catch(function (error) {
+          estado.textContent = error.message;
+        });
+    }
+
+    function iniciarSondeo() {
+      detenerSondeo();
+      consultarEstado();
+      temporizador = setInterval(consultarEstado, 2000);
+    }
+
+    function reservar() {
+      const rango = rangoSeleccionado();
+      const email = emailInput.value.trim();
+
+      if (!token) {
+        estado.textContent = "Inicia sesión para reservar.";
+        return;
+      }
+
+      if (!sedeSelect.value || !rango || !espacio || !email) {
+        estado.textContent = "Completa la sede, el horario, el espacio y el correo.";
+        return;
+      }
+
+      msgPago.textContent = "";
+      btnPagar.disabled = true;
+
+      fetch("/api/reservas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: token },
+        body: JSON.stringify({
+          sede_id: Number(sedeSelect.value),
+          espacio_numero: espacio,
+          email_cliente: email,
+          inicio: rango.inicio,
+          fin: rango.fin
+        })
+      })
+        .then(function (respuesta) {
+          if (respuesta.status === 401 || respuesta.status === 403) {
+            throw new Error("Tu sesión venció. Inicia sesión de nuevo.");
+          }
+          if (respuesta.status !== 202) {
+            throw new Error("No se pudo registrar la reserva.");
+          }
+          return respuesta.json();
+        })
+        .then(function (datos) {
+          reservaId = datos.reserva_id;
+          estado.textContent = "Estado: " + ESTADOS.en_cola;
+          iniciarSondeo();
+        })
+        .catch(function (error) {
+          estado.textContent = error.message;
+        });
+    }
+
+    function simularPago() {
+      const secreto = document.getElementById("secreto").value;
+
+      if (!secreto) {
+        msgPago.textContent = "Ingresa el secreto del webhook.";
+        return;
+      }
+
+      fetch("/api/pagos/webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Webhook-Secret": secreto },
+        body: JSON.stringify({
+          reserva_id: reservaId,
+          monto: 20,
+          referencia_pago: "SIM-" + reservaId
+        })
+      })
+        .then(function (respuesta) {
+          if (respuesta.status === 401 || respuesta.status === 403) {
+            throw new Error("Secreto incorrecto.");
+          }
+          if (respuesta.status !== 202) {
+            throw new Error("No se pudo enviar el pago.");
+          }
+          btnPagar.disabled = true;
+          msgPago.textContent = "Pago enviado. Esperando confirmación.";
+        })
+        .catch(function (error) {
+          msgPago.textContent = error.message;
+        });
+    }
+
+    document.getElementById("btn-login").addEventListener("click", iniciarSesion);
+    document.getElementById("btn-salir").addEventListener("click", cerrarSesion);
+    document.getElementById("btn-consultar").addEventListener("click", consultarEspacios);
+    document.getElementById("btn-reservar").addEventListener("click", reservar);
+    btnPagar.addEventListener("click", simularPago);
+
+    const ahora = new Date();
+    inicioInput.value = fechaParaInput(new Date(ahora.getTime() + 60 * 60 * 1000));
+    finInput.value = fechaParaInput(new Date(ahora.getTime() + 2 * 60 * 60 * 1000));
+
+    cargarSedes().then(consultarEspacios);
   </script>
 </body>
 </html>
