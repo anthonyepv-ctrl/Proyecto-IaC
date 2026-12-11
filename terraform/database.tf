@@ -38,6 +38,7 @@ resource "aws_db_instance" "this" {
   #checkov:skip=CKV_AWS_293:Desactivado en dev para permitir terraform destroy; activo en prod
   #checkov:skip=CKV_AWS_118:Monitoreo mejorado omitido en dev por costo; se usan metricas estandar de CloudWatch
   #checkov:skip=CKV_AWS_353:Performance Insights omitido en dev por costo; se usan metricas estandar de CloudWatch
+  #checkov:skip=CKV_AWS_133:Retencion de backup activa por entorno en local.db_backup_retention (7d dev, 14d qa, 35d prod)
   identifier                          = "${local.name}-pg"
   engine                              = "postgres"
   engine_version                      = "16"
