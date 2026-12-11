@@ -25,8 +25,8 @@ INTERNET
    ├── EventBridge Scheduler (cada 1 min) ──► Lambda expirar (VPC, libera reservas > 15 min sin pago)
    │
    └── Observabilidad y Respaldo
-          ├── CloudWatch Logs (30d), Dashboard y 5 Alarmas (< 5 min) ──► SNS Alertas Ops
-          └── AWS Backup (Vault + Plan diario 03:00 PET, retención 35 días) ──► RDS PostgreSQL 16
+          ├── CloudWatch Logs (7d/30d/365d), Dashboard y 5 Alarmas (< 5 min) ──► SNS Alertas Ops
+          └── AWS Backup (Vault + Plan diario 03:00 PET, retención 7d/14d/35d) ──► RDS PostgreSQL 16
 
 VPC 10.0.0.0/16 (Completamente Privada — us-east-2)
 ├── app-a  10.0.1.0/24  (us-east-2a)  ──► Lambdas en VPC + VPC Interface Endpoint (EventBridge)
@@ -43,7 +43,7 @@ VPC 10.0.0.0/16 (Completamente Privada — us-east-2)
   - `rds` solo acepta tráfico entrante por TCP `5432` desde `lambda`.
 - **Roles de mínimo privilegio y cifrado:** 7 roles IAM dedicados para Lambdas y 4 roles de servicio (`apigw_sqs`, `scheduler_expirar`, `vpc_flow_logs`, `backup`). Cifrado en tránsito (TLS 1.2+) y en reposo administrado por AWS (`AES-256`, `SSE-S3`, `SSE-SQS`).
 - **Control estricto anti-choques:** SQS FIFO con deduplicación + bloqueo en transacción y restricción SQL `EXCLUDE USING gist` (`btree_gist`) sobre `(sede_id, espacio_numero, tstzrange(inicio, fin))` para reservas activas (`pendiente_pago`, `confirmada`).
-- **Modo estrés parametrizado:** `var.db_multi_az` y `var.enable_rds_proxy` se mantienen en `false` en desarrollo diario para optimizar costos y se activan en `true` para pruebas de carga (60 RPS) o producción.
+- **Configuración diferenciada por entorno (`dev`, `qa`, `prod`) y modo estrés:** `locals.tf` centraliza un mapa `env_config` combinado con `terraform/envs/{dev,qa,prod}.tfvars` para ajustar instancia RDS, Multi-AZ, RDS Proxy, memoria Lambda, retención de backups/logs, WAF y CloudFront según el entorno (además de permitir overrides puntuales de `db_multi_az` y `enable_rds_proxy` en pruebas de carga).
 
 ---
 
@@ -54,21 +54,22 @@ Proyecto-IaC/
 ├── .github/
 │   └── workflows/
 │       ├── pr-plan.yml              # CI bloqueante: build, fmt, validate, py_compile, Checkov, OPA, Infracost
-│       └── deploy-dev.yml           # CD con AWS OIDC: push->plan | workflow_dispatch->plan/apply/destroy
+│       └── deploy-dev.yml           # CD "Deploy Infrastructura AWS" (OIDC, multi-entorno dev/qa/prod)
 ├── policies/
 │   └── security.rego                # Políticas OPA / Conftest (RDS, S3, SGs y tags obligatorios)
 ├── terraform/
+│   ├── envs/                        # Valores por entorno (dev.tfvars, qa.tfvars, prod.tfvars)
 │   ├── backend.tf                   # Backend remoto en S3 con use_lockfile = true
 │   ├── providers.tf                 # AWS us-east-2 + alias us_east_1 (WAFv2), random, archive
-│   ├── variables.tf                 # Variables globales y banderas de modo estrés
-│   ├── locals.tf                    # Prefijos, tags estandarizados y nombre del bus de eventos
+│   ├── variables.tf                 # Variables globales, selector environment y overrides opcionales
+│   ├── locals.tf                    # Prefijos, tags, bus de eventos y mapa env_config (dev/qa/prod)
 │   ├── network.tf                   # VPC, 4 subredes privadas, Flow Logs, default SG cerrado, VPCE EventBridge
 │   ├── security.tf                  # Security Groups (lambda, rds, vpc_endpoints) y reglas explícitas
 │   ├── cognito.tf                   # Amazon Cognito User Pool + App Client (JWT 60 min)
 │   ├── iam.tf                       # Roles IAM de mínimo privilegio (7 Lambdas + 4 servicios)
 │   ├── database.tf                  # RDS PostgreSQL 16 + Secrets Manager y RDS Proxy opcionales
 │   ├── frontend.tf                  # S3 privado + OAC + CloudFront + WAFv2 (us-east-1)
-│   ├── lambda.tf                    # 7 funciones Lambda (Python 3.12) + 7 CloudWatch Log Groups (30d)
+│   ├── lambda.tf                    # 7 funciones Lambda (Python 3.12) + CloudWatch Log Groups por entorno
 │   ├── messaging.tf                 # SQS FIFO + DLQ, EventBridge Bus/Reglas, Scheduler 1m, SQS Notif + DLQ, SES
 │   ├── api.tf                       # API Gateway REST + Cognito Authorizer + integración VTL->SQS FIFO
 │   ├── observability.tf             # SNS Alertas Ops, 5 alarmas CloudWatch, Dashboard y AWS Backup
@@ -101,27 +102,38 @@ Proyecto-IaC/
 
 ## 3. Guía de Despliegue y Flujo DevOps (CI/CD)
 
-El repositorio utiliza **GitFlow** (`feat/*` → `development` → `main`) con estado remoto en **Amazon S3** (`use_lockfile = true`) y autenticación **AWS OIDC** en GitHub Actions (sin llaves estáticas).
+El repositorio utiliza **GitFlow** (`feat/*` → `development` → `qa` → `main`) con estado remoto aislado por entorno en **Amazon S3** (`lab09/{dev,qa,prod}/terraform.tfstate`, `use_lockfile = true`) y autenticación **AWS OIDC** en GitHub Actions (sin llaves estáticas).
+
+### Entornos y Diferenciación (`dev`, `qa`, `prod`)
+
+| Parámetro | `dev` (`development`) | `qa` (`qa`) | `prod` (`main`) |
+| :--- | :--- | :--- | :--- |
+| **RDS PostgreSQL 16** | `db.t4g.micro` (20 GB) | `db.t4g.small` (30 GB) | `db.t4g.medium` (50 GB) |
+| **Multi-AZ / RDS Proxy** | `false` / `false` | `true` / `false` | `true` / `true` |
+| **Retención Backup / Logs** | `7d` / `7d` | `14d` / `30d` | `35d` / `365d` |
+| **Memoria Lambdas** | `256 MB` | `256 MB` | `512 MB` |
+| **WAF Rate Limit / API** | `1000` / `50 rps` (`100` burst) | `500` / `100 rps` (`200` burst) | `300` / `100 rps` (`200` burst) |
+| **CloudFront / Geo** | `PriceClass_100` (`PE`, `US`) | `PriceClass_100` (`PE`, `US`) | `PriceClass_All` (`PE`) |
 
 ### Integración Continua (`pr-plan.yml`)
-Cada Pull Request hacia `development` o `main` ejecuta automáticamente:
+Cada Pull Request hacia `development`, `qa` o `main` ejecuta automáticamente:
 1. Empaquetado de Lambdas (`./scripts/build.ps1`) y verificación de sintaxis Python (`py_compile`).
 2. `terraform fmt -check -recursive`, `terraform init -backend=false` y `terraform validate`.
 3. **Checkov** global sobre todo el directorio `terraform/`.
 4. **OPA / Conftest** validando `policies/security.rego`.
-5. **Infracost** para estimación de costos mensuales.
+5. **Infracost** con estimación de costos mensuales por separado para `dev`, `qa` y `prod`.
 
-### Despliegue Continuo (`deploy-dev.yml`)
-- **En `push` a `development`:** ejecuta `terraform plan` automático vía OIDC.
-- **En `workflow_dispatch` (manual desde GitHub Actions):** permite elegir `action` (`plan`, `apply` o `destroy`) y activar `enable_stress_mode` (`db_multi_az=true`, `enable_rds_proxy=true`).
+### Despliegue Continuo (`Deploy Infrastructura AWS` — `deploy-dev.yml`)
+- **En `push` a `development`, `qa` o `main`:** detecta el entorno destino (`dev`, `qa` o `prod`) y ejecuta `terraform plan` automático vía OIDC con `-var-file="envs/<entorno>.tfvars"`.
+- **En `workflow_dispatch` (manual desde GitHub Actions):** permite elegir `environment` (`dev`, `qa` o `prod`), `action` (`plan`, `apply` o `destroy`) y activar `enable_stress_mode` (`db_multi_az=true`, `enable_rds_proxy=true`).
 
 ### Pasos Post-Despliegue (`apply`)
 1. **Confirmar canales de notificación:**
    - Confirmar la suscripción de correo en **SNS Alertas Ops**.
    - Verificar los correos remitente y destinatario en **Amazon SES** (entorno Sandbox).
-2. **Inicializar la Base de Datos (`db-init`):**
+2. **Inicializar la Base de Datos (`db-init`, reemplazando `<env>` por `dev`, `qa` o `prod`):**
    ```powershell
-   aws lambda invoke --function-name tucochera-dev-db-init --cli-binary-format raw-in-base64-out --payload '{}' response.json
+   aws lambda invoke --function-name tucochera-<env>-db-init --cli-binary-format raw-in-base64-out --payload '{}' response.json
    Get-Content response.json
    ```
 3. **Desplegar el Frontend:**
@@ -136,7 +148,7 @@ Cada Pull Request hacia `development` o `main` ejecuta automáticamente:
    terraform -chdir=terraform validate
    ```
 5. **Destrucción de recursos al finalizar pruebas:**
-   Ejecutar el workflow **`deploy-dev.yml`** con `action = destroy` desde GitHub Actions para eliminar toda la infraestructura y evitar costos.
+   Ejecutar el workflow **`Deploy Infrastructura AWS`** (`deploy-dev.yml`) seleccionando el `environment` correspondiente (`dev`, `qa` o `prod`) y `action = destroy` desde GitHub Actions para eliminar toda la infraestructura de ese entorno y evitar costos.
 
 ---
 
