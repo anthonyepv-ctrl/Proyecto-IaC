@@ -104,7 +104,7 @@ resource "aws_cloudwatch_log_group" "vpc_flow_logs" {
   #checkov:skip=CKV_AWS_338:Retencion de 30 dias en dev por costo
   #checkov:skip=CKV_AWS_158:Sin KMS CMK en dev; cifrado administrado por CloudWatch Logs
   name              = "/aws/vpc/${local.name}-flow-logs"
-  retention_in_days = var.log_retention_days
+  retention_in_days = local.log_retention_days
 
   tags = {
     Name = "${local.name}-vpc-flow-logs"

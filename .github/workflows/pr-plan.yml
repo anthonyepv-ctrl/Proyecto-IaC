@@ -2,7 +2,7 @@ name: PR Validate & Security
 
 on:
   pull_request:
-    branches: [development, main]
+    branches: [development, qa, main]
 
 permissions:
   contents: read
@@ -69,7 +69,10 @@ jobs:
         with:
           api-key: ${{ secrets.INFRACOST_API_KEY }}
 
-      - name: Infracost breakdown
+      - name: Infracost por entorno (dev / qa / prod)
         if: env.INFRACOST_API_KEY != ''
         run: |
-          infracost breakdown --path=terraform/ --format=table
+          for env in dev qa prod; do
+            echo "=== Infracost: $env ==="
+            infracost breakdown --path=terraform/ --terraform-var-file="envs/${env}.tfvars" --format=table
+          done

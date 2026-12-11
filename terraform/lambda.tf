@@ -1,5 +1,5 @@
 locals {
-  db_host = var.enable_rds_proxy ? aws_db_proxy.this[0].endpoint : aws_db_instance.this.address
+  db_host = local.enable_rds_proxy ? aws_db_proxy.this[0].endpoint : aws_db_instance.this.address
 
   lambda_db_env = {
     DB_HOST     = local.db_host
@@ -16,7 +16,7 @@ resource "aws_cloudwatch_log_group" "disponibilidad" {
   #checkov:skip=CKV_AWS_338:Retencion de 30 dias en dev por costo
   #checkov:skip=CKV_AWS_158:Sin KMS CMK en dev; cifrado administrado por CloudWatch Logs
   name              = "/aws/lambda/${local.name}-disponibilidad"
-  retention_in_days = var.log_retention_days
+  retention_in_days = local.log_retention_days
   tags              = local.common_tags
 }
 
@@ -24,7 +24,7 @@ resource "aws_cloudwatch_log_group" "registrar" {
   #checkov:skip=CKV_AWS_338:Retencion de 30 dias en dev por costo
   #checkov:skip=CKV_AWS_158:Sin KMS CMK en dev; cifrado administrado por CloudWatch Logs
   name              = "/aws/lambda/${local.name}-registrar"
-  retention_in_days = var.log_retention_days
+  retention_in_days = local.log_retention_days
   tags              = local.common_tags
 }
 
@@ -32,7 +32,7 @@ resource "aws_cloudwatch_log_group" "confirmar" {
   #checkov:skip=CKV_AWS_338:Retencion de 30 dias en dev por costo
   #checkov:skip=CKV_AWS_158:Sin KMS CMK en dev; cifrado administrado por CloudWatch Logs
   name              = "/aws/lambda/${local.name}-confirmar"
-  retention_in_days = var.log_retention_days
+  retention_in_days = local.log_retention_days
   tags              = local.common_tags
 }
 
@@ -40,7 +40,7 @@ resource "aws_cloudwatch_log_group" "expirar" {
   #checkov:skip=CKV_AWS_338:Retencion de 30 dias en dev por costo
   #checkov:skip=CKV_AWS_158:Sin KMS CMK en dev; cifrado administrado por CloudWatch Logs
   name              = "/aws/lambda/${local.name}-expirar"
-  retention_in_days = var.log_retention_days
+  retention_in_days = local.log_retention_days
   tags              = local.common_tags
 }
 
@@ -48,7 +48,7 @@ resource "aws_cloudwatch_log_group" "db_init" {
   #checkov:skip=CKV_AWS_338:Retencion de 30 dias en dev por costo
   #checkov:skip=CKV_AWS_158:Sin KMS CMK en dev; cifrado administrado por CloudWatch Logs
   name              = "/aws/lambda/${local.name}-db-init"
-  retention_in_days = var.log_retention_days
+  retention_in_days = local.log_retention_days
   tags              = local.common_tags
 }
 
@@ -56,7 +56,7 @@ resource "aws_cloudwatch_log_group" "pagos" {
   #checkov:skip=CKV_AWS_338:Retencion de 30 dias en dev por costo
   #checkov:skip=CKV_AWS_158:Sin KMS CMK en dev; cifrado administrado por CloudWatch Logs
   name              = "/aws/lambda/${local.name}-pagos"
-  retention_in_days = var.log_retention_days
+  retention_in_days = local.log_retention_days
   tags              = local.common_tags
 }
 
@@ -64,7 +64,7 @@ resource "aws_cloudwatch_log_group" "notificaciones" {
   #checkov:skip=CKV_AWS_338:Retencion de 30 dias en dev por costo
   #checkov:skip=CKV_AWS_158:Sin KMS CMK en dev; cifrado administrado por CloudWatch Logs
   name              = "/aws/lambda/${local.name}-notificaciones"
-  retention_in_days = var.log_retention_days
+  retention_in_days = local.log_retention_days
   tags              = local.common_tags
 }
 
@@ -77,7 +77,7 @@ resource "aws_lambda_function" "disponibilidad" {
   runtime       = var.lambda_runtime
   handler       = "handler.lambda_handler"
   timeout       = var.lambda_timeout_consulta
-  memory_size   = var.lambda_memory_size
+  memory_size   = local.lambda_memory_size
 
   filename         = "${path.module}/../build/disponibilidad.zip"
   source_code_hash = filebase64sha256("${path.module}/../build/disponibilidad.zip")
@@ -111,7 +111,7 @@ resource "aws_lambda_function" "registrar" {
   runtime       = var.lambda_runtime
   handler       = "handler.lambda_handler"
   timeout       = var.lambda_timeout
-  memory_size   = var.lambda_memory_size
+  memory_size   = local.lambda_memory_size
 
   filename         = "${path.module}/../build/registrar.zip"
   source_code_hash = filebase64sha256("${path.module}/../build/registrar.zip")
@@ -147,7 +147,7 @@ resource "aws_lambda_function" "confirmar" {
   runtime       = var.lambda_runtime
   handler       = "handler.lambda_handler"
   timeout       = var.lambda_timeout
-  memory_size   = var.lambda_memory_size
+  memory_size   = local.lambda_memory_size
 
   filename         = "${path.module}/../build/confirmar.zip"
   source_code_hash = filebase64sha256("${path.module}/../build/confirmar.zip")
@@ -183,7 +183,7 @@ resource "aws_lambda_function" "expirar" {
   runtime       = var.lambda_runtime
   handler       = "handler.lambda_handler"
   timeout       = 30
-  memory_size   = var.lambda_memory_size
+  memory_size   = local.lambda_memory_size
 
   filename         = "${path.module}/../build/expirar.zip"
   source_code_hash = filebase64sha256("${path.module}/../build/expirar.zip")
@@ -219,7 +219,7 @@ resource "aws_lambda_function" "db_init" {
   runtime       = var.lambda_runtime
   handler       = "handler.lambda_handler"
   timeout       = 30
-  memory_size   = var.lambda_memory_size
+  memory_size   = local.lambda_memory_size
 
   filename         = "${path.module}/../build/db_init.zip"
   source_code_hash = filebase64sha256("${path.module}/../build/db_init.zip")
@@ -254,7 +254,7 @@ resource "aws_lambda_function" "pagos" {
   runtime       = var.lambda_runtime
   handler       = "handler.lambda_handler"
   timeout       = 10
-  memory_size   = var.lambda_memory_size
+  memory_size   = local.lambda_memory_size
 
   filename         = "${path.module}/../build/pagos.zip"
   source_code_hash = filebase64sha256("${path.module}/../build/pagos.zip")
@@ -287,7 +287,7 @@ resource "aws_lambda_function" "notificaciones" {
   runtime       = var.lambda_runtime
   handler       = "handler.lambda_handler"
   timeout       = var.lambda_timeout
-  memory_size   = var.lambda_memory_size
+  memory_size   = local.lambda_memory_size
 
   filename         = "${path.module}/../build/notificaciones.zip"
   source_code_hash = filebase64sha256("${path.module}/../build/notificaciones.zip")

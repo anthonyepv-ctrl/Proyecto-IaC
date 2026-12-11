@@ -38,11 +38,12 @@ resource "aws_db_instance" "this" {
   #checkov:skip=CKV_AWS_293:Desactivado en dev para permitir terraform destroy; activo en prod
   #checkov:skip=CKV_AWS_118:Monitoreo mejorado omitido en dev por costo; se usan metricas estandar de CloudWatch
   #checkov:skip=CKV_AWS_353:Performance Insights omitido en dev por costo; se usan metricas estandar de CloudWatch
+  #checkov:skip=CKV_AWS_133:Retencion de backup activa por entorno en local.db_backup_retention (7d dev, 14d qa, 35d prod)
   identifier                          = "${local.name}-pg"
   engine                              = "postgres"
   engine_version                      = "16"
-  instance_class                      = var.db_instance_class
-  allocated_storage                   = var.db_allocated_storage
+  instance_class                      = local.db_instance_class
+  allocated_storage                   = local.db_allocated_storage
   storage_type                        = "gp3"
   storage_encrypted                   = true
   iam_database_authentication_enabled = true
@@ -52,9 +53,9 @@ resource "aws_db_instance" "this" {
   db_subnet_group_name                = aws_db_subnet_group.this.name
   parameter_group_name                = aws_db_parameter_group.this.name
   vpc_security_group_ids              = [aws_security_group.rds.id]
-  multi_az                            = var.db_multi_az
+  multi_az                            = local.db_multi_az
   publicly_accessible                 = false
-  backup_retention_period             = 35
+  backup_retention_period             = local.db_backup_retention
   backup_window                       = "08:00-09:00"
   copy_tags_to_snapshot               = true
   skip_final_snapshot                 = true
@@ -67,12 +68,12 @@ resource "aws_db_instance" "this" {
 resource "aws_secretsmanager_secret" "db" {
   #checkov:skip=CKV_AWS_149:Sin KMS CMK en dev; cifrado administrado por Secrets Manager
   #checkov:skip=CKV2_AWS_57:Credencial generada por Terraform sin rotacion en dev
-  count       = var.enable_rds_proxy ? 1 : 0
+  count       = local.enable_rds_proxy ? 1 : 0
   name_prefix = "${local.name}-db-"
 }
 
 resource "aws_secretsmanager_secret_version" "db" {
-  count     = var.enable_rds_proxy ? 1 : 0
+  count     = local.enable_rds_proxy ? 1 : 0
   secret_id = aws_secretsmanager_secret.db[0].id
   secret_string = jsonencode({
     username = var.db_username
@@ -92,7 +93,7 @@ data "aws_iam_policy_document" "rds_proxy_assume" {
 }
 
 data "aws_iam_policy_document" "rds_proxy_secret" {
-  count = var.enable_rds_proxy ? 1 : 0
+  count = local.enable_rds_proxy ? 1 : 0
 
   statement {
     actions   = ["secretsmanager:GetSecretValue"]
@@ -101,27 +102,27 @@ data "aws_iam_policy_document" "rds_proxy_secret" {
 }
 
 resource "aws_iam_role" "rds_proxy" {
-  count              = var.enable_rds_proxy ? 1 : 0
+  count              = local.enable_rds_proxy ? 1 : 0
   name_prefix        = "${local.name}-rds-proxy-"
   assume_role_policy = data.aws_iam_policy_document.rds_proxy_assume.json
 }
 
 resource "aws_iam_role_policy" "rds_proxy" {
-  count  = var.enable_rds_proxy ? 1 : 0
+  count  = local.enable_rds_proxy ? 1 : 0
   role   = aws_iam_role.rds_proxy[0].id
   policy = data.aws_iam_policy_document.rds_proxy_secret[0].json
 }
 
 resource "aws_security_group" "rds_proxy" {
   #checkov:skip=CKV2_AWS_5:SG adjunto a aws_db_proxy condicional cuando var.enable_rds_proxy es true
-  count       = var.enable_rds_proxy ? 1 : 0
+  count       = local.enable_rds_proxy ? 1 : 0
   name        = "${local.name}-rds-proxy-sg"
   description = "Security group para RDS Proxy entre Lambda y RDS"
   vpc_id      = aws_vpc.this.id
 }
 
 resource "aws_vpc_security_group_ingress_rule" "proxy_from_lambda" {
-  count                        = var.enable_rds_proxy ? 1 : 0
+  count                        = local.enable_rds_proxy ? 1 : 0
   security_group_id            = aws_security_group.rds_proxy[0].id
   referenced_security_group_id = aws_security_group.lambda.id
   from_port                    = 5432
@@ -131,7 +132,7 @@ resource "aws_vpc_security_group_ingress_rule" "proxy_from_lambda" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "lambda_to_proxy" {
-  count                        = var.enable_rds_proxy ? 1 : 0
+  count                        = local.enable_rds_proxy ? 1 : 0
   security_group_id            = aws_security_group.lambda.id
   referenced_security_group_id = aws_security_group.rds_proxy[0].id
   from_port                    = 5432
@@ -141,7 +142,7 @@ resource "aws_vpc_security_group_egress_rule" "lambda_to_proxy" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "proxy_to_rds" {
-  count                        = var.enable_rds_proxy ? 1 : 0
+  count                        = local.enable_rds_proxy ? 1 : 0
   security_group_id            = aws_security_group.rds_proxy[0].id
   referenced_security_group_id = aws_security_group.rds.id
   from_port                    = 5432
@@ -151,7 +152,7 @@ resource "aws_vpc_security_group_egress_rule" "proxy_to_rds" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "rds_from_proxy" {
-  count                        = var.enable_rds_proxy ? 1 : 0
+  count                        = local.enable_rds_proxy ? 1 : 0
   security_group_id            = aws_security_group.rds.id
   referenced_security_group_id = aws_security_group.rds_proxy[0].id
   from_port                    = 5432
@@ -161,7 +162,7 @@ resource "aws_vpc_security_group_ingress_rule" "rds_from_proxy" {
 }
 
 resource "aws_db_proxy" "this" {
-  count                  = var.enable_rds_proxy ? 1 : 0
+  count                  = local.enable_rds_proxy ? 1 : 0
   name                   = "${local.name}-proxy"
   engine_family          = "POSTGRESQL"
   require_tls            = true
@@ -177,7 +178,7 @@ resource "aws_db_proxy" "this" {
 }
 
 resource "aws_db_proxy_default_target_group" "this" {
-  count         = var.enable_rds_proxy ? 1 : 0
+  count         = local.enable_rds_proxy ? 1 : 0
   db_proxy_name = aws_db_proxy.this[0].name
 
   connection_pool_config {
@@ -186,7 +187,7 @@ resource "aws_db_proxy_default_target_group" "this" {
 }
 
 resource "aws_db_proxy_target" "this" {
-  count                  = var.enable_rds_proxy ? 1 : 0
+  count                  = local.enable_rds_proxy ? 1 : 0
   db_proxy_name          = aws_db_proxy.this[0].name
   target_group_name      = aws_db_proxy_default_target_group.this[0].name
   db_instance_identifier = aws_db_instance.this.identifier
@@ -204,5 +205,5 @@ output "rds_endpoint" {
 
 output "rds_proxy_endpoint" {
   description = "Endpoint del RDS Proxy (null si enable_rds_proxy es false)"
-  value       = var.enable_rds_proxy ? aws_db_proxy.this[0].endpoint : null
+  value       = local.enable_rds_proxy ? aws_db_proxy.this[0].endpoint : null
 }

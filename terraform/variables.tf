@@ -8,6 +8,11 @@ variable "environment" {
   description = "Entorno de despliegue (dev, qa, prod)"
   type        = string
   default     = "dev"
+
+  validation {
+    condition     = contains(["dev", "qa", "prod"], var.environment)
+    error_message = "El entorno debe ser dev, qa o prod."
+  }
 }
 
 variable "aws_region" {
@@ -72,15 +77,15 @@ variable "db_username" {
 }
 
 variable "db_instance_class" {
-  description = "Tipo de instancia para la base de datos RDS"
+  description = "Tipo de instancia RDS (si es null usa el perfil del entorno)"
   type        = string
-  default     = "db.t4g.micro"
+  default     = null
 }
 
 variable "db_allocated_storage" {
-  description = "Almacenamiento asignado en GB para la base de datos RDS"
+  description = "Almacenamiento en GB para RDS (si es null usa el perfil del entorno)"
   type        = number
-  default     = 20
+  default     = null
 }
 
 variable "lambda_runtime" {
@@ -90,9 +95,9 @@ variable "lambda_runtime" {
 }
 
 variable "lambda_memory_size" {
-  description = "Memoria asignada a las funciones Lambda en MB"
+  description = "Memoria para Lambda en MB (si es null usa el perfil del entorno)"
   type        = number
-  default     = 256
+  default     = null
 }
 
 variable "lambda_timeout" {
@@ -108,21 +113,21 @@ variable "lambda_timeout_consulta" {
 }
 
 variable "log_retention_days" {
-  description = "Días de retención para los grupos de logs en CloudWatch"
+  description = "Días de retención para logs en CloudWatch (si es null usa el perfil del entorno)"
   type        = number
-  default     = 30
+  default     = null
 }
 
 variable "api_throttle_rate_limit" {
-  description = "Límite de solicitudes por segundo (rate limit) en API Gateway"
+  description = "Rate limit en API Gateway (si es null usa el perfil del entorno)"
   type        = number
-  default     = 100
+  default     = null
 }
 
 variable "api_throttle_burst_limit" {
-  description = "Límite de ráfaga (burst limit) en API Gateway"
+  description = "Burst limit en API Gateway (si es null usa el perfil del entorno)"
   type        = number
-  default     = 200
+  default     = null
 }
 
 variable "lambda_reserved_concurrency" {
@@ -132,21 +137,21 @@ variable "lambda_reserved_concurrency" {
 }
 
 variable "db_multi_az" {
-  description = "Habilitar despliegue Multi-AZ en RDS PostgreSQL"
+  description = "Habilitar Multi-AZ en RDS (si es null usa el perfil del entorno)"
   type        = bool
-  default     = false
+  default     = null
 }
 
 variable "enable_rds_proxy" {
-  description = "Habilitar Amazon RDS Proxy y Secrets Manager para agrupar conexiones"
+  description = "Habilitar RDS Proxy y Secrets Manager (si es null usa el perfil del entorno)"
   type        = bool
-  default     = false
+  default     = null
 }
 
 variable "geo_restriction_locations" {
-  description = "Paises permitidos en CloudFront geo_restriction"
+  description = "Paises permitidos en CloudFront (si es null usa el perfil del entorno)"
   type        = list(string)
-  default     = ["PE", "US"]
+  default     = null
 }
 
 variable "ses_sender_email" {
