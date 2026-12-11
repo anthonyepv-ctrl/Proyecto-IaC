@@ -231,7 +231,7 @@ resource "aws_cloudwatch_log_group" "api_access" {
   #checkov:skip=CKV_AWS_338:Retencion de 30 dias en dev por costo
   #checkov:skip=CKV_AWS_158:Sin KMS CMK en dev; cifrado administrado por CloudWatch Logs
   name              = "/aws/apigateway/${local.name}-access"
-  retention_in_days = var.log_retention_days
+  retention_in_days = local.log_retention_days
   tags              = local.common_tags
 }
 
@@ -303,8 +303,8 @@ resource "aws_api_gateway_method_settings" "this" {
   settings {
     metrics_enabled        = true
     data_trace_enabled     = false
-    throttling_rate_limit  = var.api_throttle_rate_limit
-    throttling_burst_limit = var.api_throttle_burst_limit
+    throttling_rate_limit  = local.api_throttle_rate_limit
+    throttling_burst_limit = local.api_throttle_burst_limit
   }
 
   depends_on = [

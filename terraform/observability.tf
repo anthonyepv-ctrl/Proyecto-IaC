@@ -206,7 +206,7 @@ resource "aws_backup_plan" "rds" {
     schedule          = "cron(0 8 * * ? *)"
 
     lifecycle {
-      delete_after = 35
+      delete_after = local.backup_delete_after
     }
   }
 }

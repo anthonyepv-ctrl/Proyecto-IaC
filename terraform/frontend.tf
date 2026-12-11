@@ -196,7 +196,7 @@ resource "aws_wafv2_web_acl" "frontend" {
 
     statement {
       rate_based_statement {
-        limit              = 300
+        limit              = local.waf_rate_limit
         aggregate_key_type = "IP"
 
         scope_down_statement {
@@ -259,7 +259,7 @@ resource "aws_cloudfront_distribution" "this" {
   enabled             = true
   is_ipv6_enabled     = true
   default_root_object = "index.html"
-  price_class         = "PriceClass_100"
+  price_class         = local.cf_price_class
   comment             = "TuCochera frontend"
   web_acl_id          = aws_wafv2_web_acl.frontend.arn
 
@@ -306,7 +306,7 @@ resource "aws_cloudfront_distribution" "this" {
   restrictions {
     geo_restriction {
       restriction_type = "whitelist"
-      locations        = var.geo_restriction_locations
+      locations        = local.geo_restriction_locations
     }
   }
   viewer_certificate {
