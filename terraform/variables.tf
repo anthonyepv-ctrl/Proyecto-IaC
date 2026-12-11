@@ -8,12 +8,17 @@ variable "environment" {
   description = "Entorno de despliegue (dev, qa, prod)"
   type        = string
   default     = "dev"
+
+  validation {
+    condition     = contains(["dev", "qa", "prod"], var.environment)
+    error_message = "El entorno debe ser dev, qa o prod."
+  }
 }
 
 variable "aws_region" {
   description = "Región de AWS donde se despliega la infraestructura"
   type        = string
-  default     = "us-east-1"
+  default     = "us-east-2"
 }
 
 variable "aws_profile" {
@@ -32,7 +37,7 @@ variable "vpc_cidr" {
 variable "availability_zones" {
   description = "Zonas de disponibilidad para distribuir las subredes"
   type        = list(string)
-  default     = ["us-east-1a", "us-east-1b"]
+  default     = ["us-east-2a", "us-east-2b"]
 }
 
 variable "subnet_cidr_app_a" {
@@ -72,15 +77,15 @@ variable "db_username" {
 }
 
 variable "db_instance_class" {
-  description = "Tipo de instancia para la base de datos RDS"
+  description = "Tipo de instancia RDS (si es null usa el perfil del entorno)"
   type        = string
-  default     = "db.t4g.micro"
+  default     = null
 }
 
 variable "db_allocated_storage" {
-  description = "Almacenamiento asignado en GB para la base de datos RDS"
+  description = "Almacenamiento en GB para RDS (si es null usa el perfil del entorno)"
   type        = number
-  default     = 20
+  default     = null
 }
 
 variable "lambda_runtime" {
@@ -90,9 +95,9 @@ variable "lambda_runtime" {
 }
 
 variable "lambda_memory_size" {
-  description = "Memoria asignada a las funciones Lambda en MB"
+  description = "Memoria para Lambda en MB (si es null usa el perfil del entorno)"
   type        = number
-  default     = 256
+  default     = null
 }
 
 variable "lambda_timeout" {
@@ -101,20 +106,75 @@ variable "lambda_timeout" {
   default     = 15
 }
 
-variable "log_retention_days" {
-  description = "Días de retención para los grupos de logs en CloudWatch"
+variable "lambda_timeout_consulta" {
+  description = "Tiempo máximo de ejecución de la Lambda de consultas en segundos"
   type        = number
-  default     = 7
+  default     = 5
+}
+
+variable "log_retention_days" {
+  description = "Días de retención para logs en CloudWatch (si es null usa el perfil del entorno)"
+  type        = number
+  default     = null
 }
 
 variable "api_throttle_rate_limit" {
-  description = "Límite de solicitudes por segundo (rate limit) en API Gateway"
+  description = "Rate limit en API Gateway (si es null usa el perfil del entorno)"
   type        = number
-  default     = 100
+  default     = null
 }
 
 variable "api_throttle_burst_limit" {
-  description = "Límite de ráfaga (burst limit) en API Gateway"
+  description = "Burst limit en API Gateway (si es null usa el perfil del entorno)"
   type        = number
-  default     = 200
+  default     = null
+}
+
+variable "lambda_reserved_concurrency" {
+  description = "Concurrencia reservada por funcion (-1 para no reservar en cuentas nuevas)"
+  type        = number
+  default     = -1
+}
+
+variable "db_multi_az" {
+  description = "Habilitar Multi-AZ en RDS (si es null usa el perfil del entorno)"
+  type        = bool
+  default     = null
+}
+
+variable "enable_rds_proxy" {
+  description = "Habilitar RDS Proxy y Secrets Manager (si es null usa el perfil del entorno)"
+  type        = bool
+  default     = null
+}
+
+variable "geo_restriction_locations" {
+  description = "Paises permitidos en CloudFront (si es null usa el perfil del entorno)"
+  type        = list(string)
+  default     = null
+}
+
+variable "ses_sender_email" {
+  description = "Correo remitente verificado en Amazon SES"
+  type        = string
+  default     = "notificaciones@tucochera.pe"
+}
+
+variable "ses_recipient_email" {
+  description = "Correo destinatario de pruebas verificado en Amazon SES Sandbox"
+  type        = string
+  default     = "pruebas@tucochera.pe"
+}
+
+variable "alert_email" {
+  description = "Correo del equipo de operaciones para alarmas SNS"
+  type        = string
+  default     = "ops@tucochera.pe"
+}
+
+variable "webhook_secret" {
+  description = "Secreto compartido para validar peticiones de la pasarela de pagos"
+  type        = string
+  sensitive   = true
+  default     = "dev-webhook-secret-change-me"
 }

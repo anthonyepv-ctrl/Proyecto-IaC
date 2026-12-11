@@ -8,6 +8,7 @@ crash.*.log
 
 *.tfvars
 *.tfvars.json
+!terraform/envs/*.tfvars
 
 backend.hcl
 
@@ -27,3 +28,7 @@ build/
 
 __pycache__/
 *.py[cod]
+*.xml
+
+# Archivos temporales
+*.bak

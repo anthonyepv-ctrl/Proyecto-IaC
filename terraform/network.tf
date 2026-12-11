@@ -90,6 +90,52 @@ resource "aws_route_table_association" "db_b" {
   route_table_id = aws_route_table.db.id
 }
 
+resource "aws_default_security_group" "default" {
+  vpc_id = aws_vpc.this.id
+
+  ingress = []
+  egress  = []
+  tags = {
+    Name = "${local.name}-default-sg"
+  }
+}
+
+resource "aws_cloudwatch_log_group" "vpc_flow_logs" {
+  #checkov:skip=CKV_AWS_338:Retencion de 30 dias en dev por costo
+  #checkov:skip=CKV_AWS_158:Sin KMS CMK en dev; cifrado administrado por CloudWatch Logs
+  name              = "/aws/vpc/${local.name}-flow-logs"
+  retention_in_days = local.log_retention_days
+
+  tags = {
+    Name = "${local.name}-vpc-flow-logs"
+  }
+}
+
+resource "aws_flow_log" "vpc" {
+  iam_role_arn         = aws_iam_role.vpc_flow_logs.arn
+  log_destination      = aws_cloudwatch_log_group.vpc_flow_logs.arn
+  log_destination_type = "cloud-watch-logs"
+  traffic_type         = "ALL"
+  vpc_id               = aws_vpc.this.id
+
+  tags = {
+    Name = "${local.name}-vpc-flow-log"
+  }
+}
+
+resource "aws_vpc_endpoint" "events" {
+  vpc_id              = aws_vpc.this.id
+  service_name        = "com.amazonaws.${var.aws_region}.events"
+  vpc_endpoint_type   = "Interface"
+  subnet_ids          = [aws_subnet.app_a.id, aws_subnet.app_b.id]
+  security_group_ids  = [aws_security_group.vpc_endpoints.id]
+  private_dns_enabled = true
+
+  tags = {
+    Name = "${local.name}-vpce-events"
+  }
+}
+
 output "vpc_id" {
   description = "ID de la VPC creada"
   value       = aws_vpc.this.id
@@ -113,4 +159,9 @@ output "subnet_db_a_id" {
 output "subnet_db_b_id" {
   description = "ID de la subred privada de base de datos en AZ b"
   value       = aws_subnet.db_b.id
+}
+
+output "vpc_endpoint_events_id" {
+  description = "ID del VPC Interface Endpoint para EventBridge"
+  value       = aws_vpc_endpoint.events.id
 }

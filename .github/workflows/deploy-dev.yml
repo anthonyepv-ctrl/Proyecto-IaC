@@ -2,24 +2,54 @@ name: Deploy dev
 
 on:
   push:
-    branches: [development]
+    branches: [development, qa, main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Entorno a desplegar (dev, qa, prod)"
+        type: choice
+        required: true
+        default: dev
+        options:
+          - dev
+          - qa
+          - prod
+      action:
+        description: "Accion de Terraform a ejecutar"
+        type: choice
+        required: true
+        default: plan
+        options:
+          - plan
+          - apply
+          - destroy
+      enable_stress_mode:
+        description: "Activar Multi-AZ y RDS Proxy para pruebas de estres"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
   id-token: write
 
 concurrency:
-  group: deploy-dev
+  group: deploy-${{ github.event_name == 'workflow_dispatch' && inputs.environment || (github.ref_name == 'main' && 'prod' || (github.ref_name == 'qa' && 'qa' || 'dev')) }}
   cancel-in-progress: false
 
 jobs:
   terraform:
     runs-on: ubuntu-latest
-    environment: dev
+    environment: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || (github.ref_name == 'main' && 'prod' || (github.ref_name == 'qa' && 'qa' || 'dev')) }}
     env:
+      TARGET_ENV: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || (github.ref_name == 'main' && 'prod' || (github.ref_name == 'qa' && 'qa' || 'dev')) }}
+      TF_VAR_ses_sender_email: ${{ secrets.SES_SENDER_EMAIL || 'notificaciones@tucochera.pe' }}
+      TF_VAR_ses_recipient_email: ${{ secrets.SES_RECIPIENT_EMAIL || 'pruebas@tucochera.pe' }}
+      TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL || 'ops@tucochera.pe' }}
+      TF_VAR_webhook_secret: ${{ secrets.WEBHOOK_SECRET || 'dev-webhook-secret-change-me' }}
       TF_VAR_aws_profile: ""
       TF_VAR_aws_region: ${{ vars.AWS_REGION || secrets.AWS_REGION || 'us-east-2' }}
-      TF_VAR_availability_zones: '["us-east-2a", "us-east-2b"]'
+      STRESS_VARS: ${{ inputs.enable_stress_mode && '-var=db_multi_az=true -var=enable_rds_proxy=true' || '' }}
 
     steps:
       - uses: actions/checkout@v6
@@ -41,15 +71,25 @@ jobs:
         shell: pwsh
         run: ./scripts/build.ps1
 
-      - name: Terraform init
+      - name: Terraform init (${{ env.TARGET_ENV }})
         run: >
           terraform -chdir=terraform init
           -input=false
           -backend-config="bucket=${{ vars.TF_STATE_BUCKET || secrets.TF_STATE_BUCKET || 'lab09-tfstate-tucochera-011713308793' }}"
+          -backend-config="key=lab09/${{ env.TARGET_ENV }}/terraform.tfstate"
           -backend-config="region=${{ vars.AWS_REGION || secrets.AWS_REGION || 'us-east-2' }}"
 
       - name: Terraform validate
         run: terraform -chdir=terraform validate
 
-      - name: Terraform plan
-        run: terraform -chdir=terraform plan -input=false
+      - name: Terraform plan (${{ env.TARGET_ENV }})
+        if: github.event_name == 'push' || inputs.action == 'plan'
+        run: terraform -chdir=terraform plan -input=false -var-file="envs/${{ env.TARGET_ENV }}.tfvars" ${{ env.STRESS_VARS }}
+
+      - name: Terraform apply (${{ env.TARGET_ENV }})
+        if: github.event_name == 'workflow_dispatch' && inputs.action == 'apply'
+        run: terraform -chdir=terraform apply -input=false -auto-approve -var-file="envs/${{ env.TARGET_ENV }}.tfvars" ${{ env.STRESS_VARS }}
+
+      - name: Terraform destroy (${{ env.TARGET_ENV }})
+        if: github.event_name == 'workflow_dispatch' && inputs.action == 'destroy'
+        run: terraform -chdir=terraform destroy -input=false -auto-approve -var-file="envs/${{ env.TARGET_ENV }}.tfvars" ${{ env.STRESS_VARS }}
